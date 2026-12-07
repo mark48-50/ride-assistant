@@ -710,17 +710,37 @@ public class MainActivity extends Activity {
   }
 
   private void addNavigationTab(LinearLayout screen, boolean navigationOpen) {
-    LinearLayout placeholder = new LinearLayout(this);
-    placeholder.setOrientation(LinearLayout.VERTICAL);
-    placeholder.setGravity(Gravity.CENTER);
-    placeholder.setPadding(dp(24), 0, dp(24), 0);
-    TextView heading = label("Navigation", 27, INK, true);
+    FrameLayout navigationPage = new FrameLayout(this);
+    LinearLayout skeleton = new LinearLayout(this);
+    skeleton.setOrientation(LinearLayout.VERTICAL);
+    skeleton.setPadding(dp(16), dp(20), dp(16), dp(20));
+    navigationPlaceholder(skeleton, 132, 34);
+    navigationPlaceholder(skeleton, -1, 252);
+    navigationPlaceholder(skeleton, -1, 72);
+    navigationPlaceholder(skeleton, -1, 72);
+    navigationPlaceholder(skeleton, -1, 148);
+    navigationPage.addView(skeleton, new FrameLayout.LayoutParams(-1, -1));
+    View shade = new View(this);
+    shade.setBackgroundColor(0xbb101316);
+    navigationPage.addView(shade, new FrameLayout.LayoutParams(-1, -1));
+    LinearLayout card = new LinearLayout(this);
+    card.setOrientation(LinearLayout.VERTICAL);
+    card.setGravity(Gravity.CENTER);
+    card.setPadding(dp(28), dp(28), dp(28), dp(28));
+    card.setBackground(surface(PANEL, 0xff386361));
+    TextView heading = label("Navigation", 24, INK, true);
+    heading.setGravity(Gravity.CENTER);
     if (android.os.Build.VERSION.SDK_INT >= 28) heading.setAccessibilityHeading(true);
-    placeholder.addView(heading);
+    card.addView(heading);
     TextView message = label("Coming soon", 16, MINT, false);
+    message.setGravity(Gravity.CENTER);
     message.setPadding(0, dp(8), 0, 0);
-    placeholder.addView(message);
-    pages.addView(placeholder, new FrameLayout.LayoutParams(-1, -1));
+    card.addView(message);
+    FrameLayout.LayoutParams cardLayout = new FrameLayout.LayoutParams(
+        -1, -2, Gravity.CENTER);
+    cardLayout.setMargins(dp(36), 0, dp(36), 0);
+    navigationPage.addView(card, cardLayout);
+    pages.addView(navigationPage, new FrameLayout.LayoutParams(-1, -1));
 
     RadioGroup tabs = new RadioGroup(this);
     tabs.setOrientation(LinearLayout.HORIZONTAL);
@@ -731,6 +751,21 @@ public class MainActivity extends Activity {
     tabs.setOnCheckedChangeListener((group, selected) -> showTab(selected == navigationTab.getId()));
     tabs.check(navigationOpen ? navigationTab.getId() : rideTab.getId());
     screen.addView(tabs, new LinearLayout.LayoutParams(-1, -2));
+  }
+
+  private void navigationPlaceholder(LinearLayout parent, int width, int height) {
+    View block = new View(this);
+    block.setBackground(surface(0xff222d33, 0xff2f4248));
+    LinearLayout.LayoutParams layout = new LinearLayout.LayoutParams(
+        width < 0 ? width : dp(width), dp(height));
+    layout.bottomMargin = dp(14);
+    parent.addView(block, layout);
+    android.animation.ValueAnimator pulse = android.animation.ValueAnimator.ofFloat(0.35f, 0.7f);
+    pulse.setDuration(1050);
+    pulse.setRepeatMode(android.animation.ValueAnimator.REVERSE);
+    pulse.setRepeatCount(android.animation.ValueAnimator.INFINITE);
+    pulse.addUpdateListener(animation -> block.setAlpha((float) animation.getAnimatedValue()));
+    pulse.start();
   }
 
   private RadioButton addTab(RadioGroup tabs, String title) {
