@@ -41,6 +41,11 @@ final class FuelEstimate {
         return remainingLitres * mileage / DAILY_DISTANCE_KM;
     }
 
+    static double daysRemaining(double remainingLitres, double recentKmPerLitre, double dailyKm) {
+        if (dailyKm <= 0 || remainingLitres < 0) return Double.NaN;
+        return remainingLitres * recentKmPerLitre / dailyKm;
+    }
+
     static boolean needsRefill(double litres, double reminderKm) {
         return litres >= 0 && remainingRange(litres) <= reminderKm;
     }

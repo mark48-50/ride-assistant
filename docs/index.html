@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ride Assistant</title>
+<style>
+body{margin:0;background:#0e1316;color:#f3f6fc;font:16px system-ui,sans-serif}
+main{max-width:1000px;margin:auto;padding:38px 20px}
+h1{font-size:clamp(2.6rem,7vw,5rem);margin:0;color:#30f2e4}
+p{color:#adbac7;line-height:1.6;max-width:630px}
+a{color:#30f2e4}
+.button{display:inline-block;background:#30f2e4;color:#101316;border-radius:30px;padding:13px 22px;font-weight:750;text-decoration:none;margin:8px 12px 8px 0}
+.tabs{display:flex;gap:8px;margin:40px 0 20px}
+button{background:#18252b;color:#adbac7;border:1px solid #386361;border-radius:22px;padding:12px 22px;font:inherit;cursor:pointer}
+button[aria-selected=true]{background:#30f2e4;color:#101316}
+.display{display:grid;grid-template-columns:minmax(260px,360px) 1fr;gap:28px;align-items:start}
+.phone{background:#05090b;border:8px solid #27353c;border-radius:36px;overflow:hidden;box-shadow:0 20px 70px #0009}
+.phone img{display:block;width:100%}
+.detail{padding:24px;background:#151b20;border:1px solid #354249;border-radius:18px}
+@media(max-width:700px){.display{grid-template-columns:1fr}.phone{max-width:380px}}
+</style>
+<main>
+<h1>Ride Assistant</h1>
+<p>GPS rides, speed, trip history, fuel estimates and music controls in one motorcycle dashboard.</p>
+<a class="button" href="https://github.com/mark48-50/ride-assistant/releases/tag/v0.6.0">Download Android app</a>
+<a href="https://github.com/mark48-50/ride-assistant">View source</a>
+<div class="tabs" role="tablist" aria-label="App screens">
+<button role="tab" aria-selected="true" data-screen="ride">Ride</button>
+<button role="tab" aria-selected="false" data-screen="navigation">Navigation</button>
+</div>
+<div class="display">
+<div class="phone"><img id="screen" src="../screenshots/ride-dashboard.png" alt="Ride Assistant dashboard"></div>
+<div class="detail"><h2 id="heading">Ride dashboard</h2><p id="description">Check live GPS speed, duration, distance, average and top speed. Slide to begin a ride. Music, fuel and earbud controls are below the dial.</p></div>
+</div>
+</main>
+<script>
+const screens={
+ ride:{image:"../screenshots/ride-dashboard.png",alt:"Ride Assistant dashboard",heading:"Ride dashboard",description:"Check live GPS speed, duration, distance, average and top speed. Slide to begin a ride. Music, fuel and earbud controls are below the dial."},
+ navigation:{image:"../screenshots/navigation-preview.png",alt:"Navigation preview",heading:"Navigation",description:"A dedicated Navigation tab is in place. Directions are coming soon."}
+};
+document.querySelectorAll("[role=tab]").forEach(button=>button.addEventListener("click",()=>{
+ document.querySelectorAll("[role=tab]").forEach(tab=>tab.setAttribute("aria-selected",String(tab===button)));
+ const screen=screens[button.dataset.screen];
+ document.querySelector("#screen").src=screen.image;
+ document.querySelector("#screen").alt=screen.alt;
+ document.querySelector("#heading").textContent=screen.heading;
+ document.querySelector("#description").textContent=screen.description;
+}));
+</script>
+</html>

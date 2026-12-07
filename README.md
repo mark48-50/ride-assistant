@@ -1,5 +1,7 @@
 # Ride Assistant
 
+**[Explore the interactive app preview](https://mark48-50.github.io/ride-assistant/)**
+
 ![Ride dashboard](screenshots/ride-dashboard.png)
 
 ![Navigation preview](screenshots/navigation-preview.png)
@@ -40,7 +42,7 @@ The rules run during an armed ride. The earbud **Auto** toggle controls mode swi
 
 Enter tank capacity and starting fuel to show an estimated tank level, fill bar, and red reserve band. Log refills in litres or rupees using the editable petrol price, which starts at ₹111/L. The trip records estimated litres used and their cost.
 
-Fuel use is estimated segment by segment from GPS distance and speed. In Tank settings, each rider can enter tank capacity, current fuel, mileage through 65 km/h, and mileage from 70 km/h upward. The starting mileage values are 62.5 and 55 km/L. The app interpolates between those values at 65–70 km/h. Remaining kilometres use the rider's faster mileage setting. Estimated days appear only after saved ride history spans seven calendar days. That estimate uses fuel remaining, recent mileage, and a 40 km/day assumption. Fuel and range update as the app records a ride. The dashboard continues to show the refill warning while the estimate is below the chosen threshold.
+Fuel use is estimated segment by segment from GPS distance and speed. In Tank settings, each rider can enter tank capacity, current fuel, mileage through 65 km/h, and mileage from 70 km/h upward. The starting mileage values are 62.5 and 55 km/L. The app interpolates between those values at 65–70 km/h. Remaining kilometres use the rider's faster mileage setting. Daily average uses completed rides before today. Until a full week is available it averages over the days since the first ride, including days with no rides. After that it always uses the seven complete calendar days before today. Estimated days divide remaining range by that daily average. Fuel and range update as the app records a ride. The dashboard continues to show the refill warning while the estimate is below the chosen threshold.
 
 ## Setup and privacy
 

@@ -92,10 +92,8 @@ final class FuelPanel extends LinearLayout {
         } else {
             reserve.setText(fuel < 0 ? "Set fuel level" : remaining);
         }
-        boolean weekComplete = FuelTracking.hasFullWeek(
-                prefs.getString(RideHistory.KEY, "[]"), LocalDate.now(), ZoneId.systemDefault());
-        days.setVisibility(fuel >= 0 && weekComplete ? VISIBLE : GONE);
-        if (fuel >= 0 && weekComplete) updateDays(fuel);
+        days.setVisibility(VISIBLE);
+        updateDays(fuel);
         reserve.setTextColor(low ? RED : MUTED);
         icon.setTint(low ? RED : MINT);
         double reserveLitres = prefs.getFloat(FuelTracking.REMINDER, FuelEstimate.DEFAULT_REMINDER_KM)
@@ -114,7 +112,17 @@ final class FuelPanel extends LinearLayout {
             usageZone = zone;
             usageHistory = history;
         }
-        double estimate = FuelEstimate.daysRemaining(remainingLitres, recentKmPerLitre);
+        double dailyKm = FuelTracking.averageDailyKm(history, today, zone);
+        if (dailyKm <= 0) {
+            days.setText("Daily average after your first completed day");
+            return;
+        }
+        if (remainingLitres < 0) {
+            days.setText(String.format(Locale.getDefault(), "Avg %.1f km/day", dailyKm));
+            return;
+        }
+        double mileage = recentKmPerLitre > 0 ? recentKmPerLitre : FuelTracking.fast(prefs);
+        double estimate = FuelEstimate.daysRemaining(remainingLitres, mileage, dailyKm);
         String label;
         if (estimate == 0) label = "Est. 0 days";
         else if (estimate < 1) label = "Est. under 1 day";
@@ -122,7 +130,7 @@ final class FuelPanel extends LinearLayout {
             double rounded = Math.round(estimate * 10) / 10.0;
             label = String.format(Locale.getDefault(), "Est. %.1f %s", rounded, rounded == 1 ? "day" : "days");
         }
-        days.setText(label);
+        days.setText(String.format(Locale.getDefault(), "%s · Avg %.1f km/day", label, dailyKm));
     }
 
     private void showTankSettings() {
