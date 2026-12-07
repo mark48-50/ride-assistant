@@ -1,0 +1,6 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.example.rideassistant.probe">
+    <application android:label="Ride Assistant UI test" />
+    <instrumentation android:name=".DashboardProbe"
+        android:targetPackage="com.example.rideassistant" />
+</manifest>

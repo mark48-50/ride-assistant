@@ -1,0 +1,210 @@
+package com.example.rideassistant;
+
+import android.app.*;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.location.*;
+import android.media.AudioManager;
+import android.os.*;
+
+public final class SpeedService extends Service implements LocationListener {
+    private static boolean sessionRunning;
+
+    static boolean hasRunningSession() { return sessionRunning; }
+    private final SpeedPolicy policy = new SpeedPolicy();
+    private final DialRange dialRange = new DialRange();
+    private final org.json.JSONArray route = new org.json.JSONArray();
+    private long lastRoutePoint = -1;
+    private LocationManager gps;
+    private AudioManager audio;
+    private RideAudio rideAudio;
+    private RideNotification rideNotification;
+    private SharedPreferences stats;
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private long lastFix, lastAttempt, observedMs, movingSince;
+    private long rideStartClock;
+    private long armedAt;
+    private double sum, previousSpeed, top;
+    private double distanceKm, fuelUsed;
+    private SpeedPolicy.Band applied;
+    private SpeedPolicy.Band volumeApplied;
+    private boolean busy, started, destroyed;
+    private boolean pauseSent;
+    private final Runnable refreshNotification = new Runnable() {
+        @Override public void run() {
+            if (rideNotification.visible()) rideNotification.update(rideAudio.currentPlayer());
+            main.postDelayed(this, 1000);
+        }
+    };
+
+    @Override public int onStartCommand(Intent intent, int flags, int id) {
+        String action = intent == null ? null : intent.getAction();
+        if (action != null) {
+            if (!started) {
+                stopSelf(id);
+            } else if (intent.getLongExtra(RideNotification.RIDE_ID, -1) == armedAt) {
+                rideAudio.clearPause();
+                RideNotification.control(rideAudio.currentPlayer(), action);
+            }
+            return START_NOT_STICKY;
+        }
+        if (started) return START_NOT_STICKY;
+        started = true;
+        sessionRunning = true;
+        stats = getSharedPreferences("ride_speed", MODE_PRIVATE);
+        armedAt = SystemClock.elapsedRealtime();
+        stats.edit().putLong("ride_started", armedAt)
+                .remove("ride_moving_since")
+                .remove("ride_moving_wall")
+                .remove("dial_expanded")
+                .remove("buds_switch_at").remove("buds_next_mode")
+                .remove("live_fix").remove("live_speed").remove("live_top")
+                .remove("live_fuel_l").putFloat("live_fuel_price",
+                        stats.getFloat(FuelTracking.PRICE, FuelEstimate.DEFAULT_PRICE))
+                .remove("live_average").remove("live_distance").apply();
+        if (!stats.contains("last_top") && stats.contains("top")) {
+            stats.edit().putFloat("last_top", stats.getFloat("top", 0))
+                    .putFloat("last_average", stats.getFloat("average", 0)).apply();
+        }
+        audio = getSystemService(AudioManager.class);
+        gps = getSystemService(LocationManager.class);
+        rideAudio = new RideAudio(this, audio, main);
+        rideNotification = new RideNotification(this, armedAt, stats, audio);
+        startForeground(RideNotification.ID, rideNotification.build(null));
+        main.post(refreshNotification);
+        try {
+            gps.requestLocationUpdates(LocationManager.GPS_PROVIDER, 500, 0, this,
+                    Looper.getMainLooper());
+        } catch (SecurityException | IllegalArgumentException error) {
+            stats.edit().putString("status", "GPS unavailable").apply();
+            stopSelf();
+        }
+        return START_NOT_STICKY;
+    }
+
+    @Override public void onLocationChanged(Location fix) {
+        long now = fix.getElapsedRealtimeNanos() / 1000000L;
+        if (!fix.hasSpeed() || (fix.hasSpeedAccuracy() && fix.getSpeedAccuracyMetersPerSecond() > 2)
+                || now < armedAt || SystemClock.elapsedRealtime() - now > 3000 || now <= lastFix) return;
+        double speed = Math.round(fix.getSpeed() * 3600.0) / 1000.0;
+        SharedPreferences.Editor update = stats.edit().putLong("live_fix", now)
+                .putFloat("live_speed", (float) speed);
+        boolean contiguous = lastFix != 0 && now - lastFix <= 5000;
+        boolean continuousDial = contiguous && now - lastFix <= 2000;
+        if (!contiguous) policy.resetCandidate();
+        if (movingSince == 0 && speed > 2) {
+            movingSince = now;
+            rideStartClock = System.currentTimeMillis() - (SystemClock.elapsedRealtime() - now);
+            update.putLong("ride_moving_since", movingSince).putLong("ride_moving_wall", rideStartClock);
+        }
+        if (movingSince != 0 && lastFix >= movingSince && contiguous) {
+            double segmentSpeed = (previousSpeed + speed) / 2;
+            double segmentSpeedMillis = segmentSpeed * (now - lastFix);
+            sum += segmentSpeedMillis;
+            distanceKm = sum / 3600000;
+            observedMs += now - lastFix;
+            double consumed = FuelEstimate.litres(segmentSpeedMillis / 3600000, segmentSpeed);
+            fuelUsed += consumed;
+            if (stats.contains(FuelTracking.REMAINING)) {
+                update.putFloat(FuelTracking.REMAINING,
+                        (float) Math.max(0, stats.getFloat(FuelTracking.REMAINING, 0) - consumed));
+            }
+        }
+        previousSpeed = speed;
+        lastFix = now;
+        if (movingSince != 0) {
+            if (fix.hasAccuracy() && fix.getAccuracy() <= 30
+                    && (lastRoutePoint < 0 || now - lastRoutePoint >= 2000)) {
+                route.put(new org.json.JSONArray().put(now - movingSince)
+                        .put(Math.round(fix.getLatitude() * 100000))
+                        .put(Math.round(fix.getLongitude() * 100000))
+                        .put(Math.round(speed * 10)));
+                lastRoutePoint = now;
+            }
+            top = Math.max(top, speed);
+            update.putFloat("live_top", (float) top).putFloat("live_distance", (float) distanceKm)
+                    .putFloat("live_fuel_l", (float) fuelUsed)
+                    .putFloat("live_average", observedMs > 0 ? (float) (sum / observedMs) : 0)
+                    .putBoolean("dial_expanded", dialRange.update(speed, now, continuousDial));
+        }
+        SpeedPolicy.Band target = policy.update(speed, now);
+        SpeedPolicy.Band pending = policy.pendingBand(now);
+        boolean autoBuds = !stats.getBoolean("buds_manual_override", false);
+        boolean budsConnected = T200Controller.isConnected(this);
+        if (!budsConnected) applied = null;
+        if (budsConnected && autoBuds && pending != null && stats.getInt("buds_mode", 0) != pending.mode) {
+            update.putInt("buds_next_mode", pending.mode).putLong("buds_switch_at", policy.switchAt(now));
+        } else {
+            update.remove("buds_next_mode").remove("buds_switch_at");
+        }
+        update.apply();
+        if (started && movingSince != 0 && stats.contains(FuelTracking.REMAINING)) FuelTracking.checkReminder(this, stats);
+        if (rideAudio == null) rideAudio = new RideAudio(this, audio, main);
+        if (speed > 2) {
+            pauseSent = false;
+            rideAudio.onMovement();
+        }
+        boolean musicActive = audio.isMusicActive();
+        if (!musicActive) {
+            volumeApplied = null;
+            rideAudio.musicInactive();
+        }
+        if (target == null || !policy.canApply(target)) return;
+        if (target == SpeedPolicy.Band.STOPPED && !pauseSent && musicActive) {
+            pauseSent = true;
+            rideAudio.pauseAtStop();
+        }
+        if (target == SpeedPolicy.Band.STOPPED) {
+            volumeApplied = null;
+        } else if (musicActive && target != volumeApplied) {
+            rideAudio.applyPercent(target.volume);
+            volumeApplied = target;
+        }
+        if (!autoBuds || !budsConnected) {
+            applied = null;
+            return;
+        }
+        if (target == applied && stats.getInt("buds_mode", 0) == target.mode) return;
+        if (busy || now - lastAttempt < 5000) return;
+        busy = true;
+        lastAttempt = now;
+        T200Controller.setPairedMode(this, target.mode,
+                () -> stats.getLong("ride_started", -1) == armedAt
+                        && !stats.getBoolean("buds_manual_override", false), message -> main.post(() -> {
+            busy = false;
+            if (destroyed || stats.getBoolean("buds_manual_override", false)) return;
+            if (!message.equals(T200Controller.ACKNOWLEDGED)) {
+                stats.edit().putString("status", message).apply();
+                return;
+            }
+            applied = target;
+            stats.edit().remove("status").apply();
+        }));
+    }
+
+    @Override public void onDestroy() {
+        destroyed = true;
+        main.removeCallbacks(refreshNotification);
+        if (rideNotification != null) stopForeground(STOP_FOREGROUND_REMOVE);
+        if (rideAudio != null) rideAudio.close();
+        if (gps != null) gps.removeUpdates(this);
+        if (stats != null) {
+            SharedPreferences.Editor saved = stats.edit().remove("ride_started").remove("buds_manual_override")
+                    .remove("ride_moving_since").remove("ride_moving_wall").remove("live_fix").remove("live_speed")
+                    .remove("buds_switch_at").remove("buds_next_mode").remove("dial_expanded");
+            if (movingSince != 0) {
+                long duration = Math.max(0, SystemClock.elapsedRealtime() - movingSince);
+                float average = observedMs > 0 ? (float) (sum / observedMs) : 0;
+                saved.putFloat("last_top", (float) top).putLong("last_duration", duration)
+                        .putFloat("last_average", average).putFloat("last_distance", (float) distanceKm);
+                RideHistory.append(stats, saved, rideStartClock, System.currentTimeMillis(),
+                        duration, distanceKm, average, top, route, fuelUsed,
+                        stats.getFloat("live_fuel_price", FuelEstimate.DEFAULT_PRICE));
+            }
+            saved.apply();
+        }
+        sessionRunning = false;
+        super.onDestroy();
+    }
+    @Override public IBinder onBind(Intent intent) { return null; }
+}

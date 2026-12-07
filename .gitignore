@@ -1,0 +1,26 @@
+# Android and Gradle build output
+.gradle/
+.gradle-*/
+.android-sdk*/
+.portable-jdk/
+.usb-build/
+.idea/
+**/build/
+local.properties
+*.iml
+*.class
+*.apk
+*.aab
+*.idsig
+
+# Local test and development material
+*.zip
+*.bin
+*.mp4
+*.log
+*.jks
+*.keystore
+*.hci
+*.pcap
+*.pcapng
+RIDE_ASSISTANT_HANDOFF.md
