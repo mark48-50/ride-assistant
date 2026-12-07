@@ -67,3 +67,4 @@ From the repository root, build a debug APK with Gradle 8.9:
 ```
 
 On Windows, run `gradlew.bat :app:assembleDebug`. The APK is written to `app/build/outputs/apk/debug/app-debug.apk`. The `tests/` directory contains standalone calculation and motion checks plus an Android dashboard instrumentation probe.
+

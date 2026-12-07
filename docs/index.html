@@ -22,21 +22,21 @@ button[aria-selected=true]{background:#30f2e4;color:#101316}
 <main>
 <h1>Ride Assistant</h1>
 <p>GPS rides, speed, trip history, fuel estimates and music controls in one motorcycle dashboard.</p>
-<a class="button" href="https://github.com/mark48-50/ride-assistant/releases/tag/v0.6.0">Download Android app</a>
+<a class="button" href="https://github.com/mark48-50/ride-assistant/releases/tag/v0.7.0">Download Android app</a>
 <a href="https://github.com/mark48-50/ride-assistant">View source</a>
 <div class="tabs" role="tablist" aria-label="App screens">
 <button role="tab" aria-selected="true" data-screen="ride">Ride</button>
 <button role="tab" aria-selected="false" data-screen="navigation">Navigation</button>
 </div>
 <div class="display">
-<div class="phone"><img id="screen" src="../screenshots/ride-dashboard.png" alt="Ride Assistant dashboard"></div>
+<div class="phone"><img id="screen" src="screenshots/ride-dashboard.png" alt="Ride Assistant dashboard"></div>
 <div class="detail"><h2 id="heading">Ride dashboard</h2><p id="description">Check live GPS speed, duration, distance, average and top speed. Slide to begin a ride. Music, fuel and earbud controls are below the dial.</p></div>
 </div>
 </main>
 <script>
 const screens={
- ride:{image:"../screenshots/ride-dashboard.png",alt:"Ride Assistant dashboard",heading:"Ride dashboard",description:"Check live GPS speed, duration, distance, average and top speed. Slide to begin a ride. Music, fuel and earbud controls are below the dial."},
- navigation:{image:"../screenshots/navigation-preview.png",alt:"Navigation preview",heading:"Navigation",description:"A dedicated Navigation tab is in place. Directions are coming soon."}
+ ride:{image:"screenshots/ride-dashboard.png",alt:"Ride Assistant dashboard",heading:"Ride dashboard",description:"Check live GPS speed, duration, distance, average and top speed. Slide to begin a ride. Music, fuel and earbud controls are below the dial."},
+ navigation:{image:"screenshots/navigation-preview.png",alt:"Navigation preview",heading:"Navigation",description:"A dedicated Navigation tab is in place. Directions are coming soon."}
 };
 document.querySelectorAll("[role=tab]").forEach(button=>button.addEventListener("click",()=>{
  document.querySelectorAll("[role=tab]").forEach(tab=>tab.setAttribute("aria-selected",String(tab===button)));
@@ -48,3 +48,4 @@ document.querySelectorAll("[role=tab]").forEach(button=>button.addEventListener(
 }));
 </script>
 </html>
+
