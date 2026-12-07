@@ -52,7 +52,7 @@ final class FuelTracking {
     static double averageDailyKm(String history, LocalDate today, ZoneId zone) {
         try {
             JSONArray rides = new JSONArray(history);
-            LocalDate first = null;
+            LocalDate latest = null;
             double totalKm = 0;
             for (int i = 0; i < rides.length(); i++) {
                 JSONObject ride = rides.optJSONObject(i);
@@ -61,13 +61,14 @@ final class FuelTracking {
                 if (!(km > 0 && Double.isFinite(km))) continue;
                 LocalDate day = Instant.ofEpochMilli(ride.optLong("end", 0))
                         .atZone(zone).toLocalDate();
-                if (!day.isBefore(today)) continue;
-                if (first == null || day.isBefore(first)) first = day;
-                if (!day.isBefore(today.minusDays(7))) totalKm += km;
+                if (day.isAfter(today)) continue;
+                if (latest == null || day.isAfter(latest)) {
+                    latest = day;
+                    totalKm = 0;
+                }
+                if (day.equals(latest)) totalKm += km;
             }
-            if (first == null) return 0;
-            long observedDays = java.time.temporal.ChronoUnit.DAYS.between(first, today);
-            return totalKm / Math.min(7, observedDays);
+            return totalKm;
         } catch (JSONException invalid) {
             return 0;
         }

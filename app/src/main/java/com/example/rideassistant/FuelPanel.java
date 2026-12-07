@@ -114,11 +114,11 @@ final class FuelPanel extends LinearLayout {
         }
         double dailyKm = FuelTracking.averageDailyKm(history, today, zone);
         if (dailyKm <= 0) {
-            days.setText("Daily average after your first completed day");
+            days.setText("Distance after your first completed ride");
             return;
         }
         if (remainingLitres < 0) {
-            days.setText(String.format(Locale.getDefault(), "Avg %.1f km/day", dailyKm));
+            days.setText(String.format(Locale.getDefault(), "Last riding day %.1f km", dailyKm));
             return;
         }
         double mileage = recentKmPerLitre > 0 ? recentKmPerLitre : FuelTracking.fast(prefs);
@@ -130,7 +130,7 @@ final class FuelPanel extends LinearLayout {
             double rounded = Math.round(estimate * 10) / 10.0;
             label = String.format(Locale.getDefault(), "Est. %.1f %s", rounded, rounded == 1 ? "day" : "days");
         }
-        days.setText(String.format(Locale.getDefault(), "%s · Avg %.1f km/day", label, dailyKm));
+        days.setText(String.format(Locale.getDefault(), "%s · Last riding day %.1f km", label, dailyKm));
     }
 
     private void showTankSettings() {
