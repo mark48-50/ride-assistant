@@ -72,7 +72,8 @@ final class RideNotification {
         String heading = "Ride · " + (fresh && started > 0 ? speed : status);
         String distance = String.format(Locale.getDefault(), "%.2f km", stats.getFloat("live_distance", 0));
         float fuel = stats.getFloat(FuelTracking.REMAINING, -1);
-        String summary = distance + (fuel < 0 ? "" : " · Fuel " + (int) FuelEstimate.remainingRange(fuel) + " km left");
+        String summary = distance + (fuel < 0 ? "" : " · Fuel " +
+                (int) FuelEstimate.remainingRange(fuel, FuelTracking.fast(stats)) + " km left");
         boolean refill = fuel >= 0 && FuelTracking.needsRefill(stats);
         String averages = "Avg " + Math.round(stats.getFloat("live_average", 0)) + " · Max "
                 + Math.round(stats.getFloat("live_top", 0)) + " km/h";

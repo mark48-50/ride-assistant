@@ -433,7 +433,8 @@ public class MainActivity extends Activity {
     super.onStart();
     android.content.SharedPreferences prefs = getSharedPreferences("ride_speed", MODE_PRIVATE);
     if (FuelTracking.needsRefill(prefs)) {
-      int range = (int) Math.floor(FuelEstimate.remainingRange(prefs.getFloat(FuelTracking.REMAINING, 0)));
+      int range = (int) Math.floor(FuelEstimate.remainingRange(
+          prefs.getFloat(FuelTracking.REMAINING, 0), FuelTracking.fast(prefs)));
       android.widget.Toast.makeText(this, "Refill petrol soon · " + range + " km remaining",
           android.widget.Toast.LENGTH_LONG).show();
     }

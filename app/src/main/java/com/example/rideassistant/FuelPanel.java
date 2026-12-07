@@ -75,7 +75,7 @@ final class FuelPanel extends LinearLayout {
     void refresh() {
         float fuel = prefs.getFloat(FuelTracking.REMAINING, -1);
         float capacity = prefs.getFloat(FuelTracking.CAPACITY, 0);
-        double km = FuelEstimate.remainingRange(fuel);
+        double km = FuelEstimate.remainingRange(fuel, FuelTracking.fast(prefs));
         boolean low = FuelTracking.needsRefill(prefs);
         if (fuel < 0) {
             range.setText("Fuel level unknown");
@@ -92,12 +92,14 @@ final class FuelPanel extends LinearLayout {
         } else {
             reserve.setText(fuel < 0 ? "Set fuel level" : remaining);
         }
-        days.setVisibility(fuel >= 0 ? VISIBLE : GONE);
-        if (fuel >= 0) updateDays(fuel);
+        boolean weekComplete = FuelTracking.hasFullWeek(
+                prefs.getString(RideHistory.KEY, "[]"), LocalDate.now(), ZoneId.systemDefault());
+        days.setVisibility(fuel >= 0 && weekComplete ? VISIBLE : GONE);
+        if (fuel >= 0 && weekComplete) updateDays(fuel);
         reserve.setTextColor(low ? RED : MUTED);
         icon.setTint(low ? RED : MINT);
         double reserveLitres = prefs.getFloat(FuelTracking.REMINDER, FuelEstimate.DEFAULT_REMINDER_KM)
-                / FuelEstimate.remainingRange(1);
+                / FuelEstimate.remainingRange(1, FuelTracking.fast(prefs));
         tankBar.update(fuel, capacity, reserveLitres);
     }
 
@@ -106,7 +108,8 @@ final class FuelPanel extends LinearLayout {
         LocalDate today = LocalDate.now(zone);
         String history = prefs.getString(RideHistory.KEY, "[]");
         if (!today.equals(usageDate) || !zone.equals(usageZone) || !history.equals(usageHistory)) {
-            recentKmPerLitre = FuelTracking.recentMileage(history, today, zone);
+            recentKmPerLitre = FuelTracking.recentMileage(history, today, zone,
+                    FuelTracking.economy(prefs), FuelTracking.fast(prefs));
             usageDate = today;
             usageZone = zone;
             usageHistory = history;
@@ -119,7 +122,7 @@ final class FuelPanel extends LinearLayout {
             double rounded = Math.round(estimate * 10) / 10.0;
             label = String.format(Locale.getDefault(), "Est. %.1f %s", rounded, rounded == 1 ? "day" : "days");
         }
-        days.setText(label + " · " + FuelEstimate.DAILY_DISTANCE_KM + " km/day");
+        days.setText(label);
     }
 
     private void showTankSettings() {
@@ -130,22 +133,38 @@ final class FuelPanel extends LinearLayout {
         float knownFuel = prefs.getFloat(FuelTracking.REMAINING, -1);
         EditText capacity = labeledInput(body, "Tank capacity (L)",
                 knownCapacity > 0 ? printable(knownCapacity) : "", "Enter your usable capacity");
+        EditText economy = labeledInput(body, "Mileage up to 65 km/h (km/L)",
+                printable(FuelTracking.economy(prefs)), "62.5");
+        EditText fast = labeledInput(body, "Mileage from 70 km/h (km/L)",
+                printable(FuelTracking.fast(prefs)), "55");
         EditText current = labeledInput(body, "Fuel currently in tank (L)",
                 knownFuel >= 0 ? printable(knownFuel) : "", "Optional · enter 0 if empty");
         Button save = button(context, "Save tank", true);
         addSpaced(body, save, 14);
         save.setOnClickListener(v -> {
             double total = number(capacity);
+            double economyValue = number(economy);
+            double fastValue = number(fast);
             double remaining = number(current);
             if (!(total > 0 && total <= Float.MAX_VALUE)) {
                 capacity.setError("Enter a positive capacity");
+                return;
+            }
+            if (!(economyValue > 0 && economyValue <= 300)) {
+                economy.setError("Enter valid km/L");
+                return;
+            }
+            if (!(fastValue > 0 && fastValue <= 300)) {
+                fast.setError("Enter valid km/L");
                 return;
             }
             if (current.length() > 0 && !(remaining >= 0 && remaining <= total)) {
                 current.setError("Enter fuel between 0 and tank capacity");
                 return;
             }
-            SharedPreferences.Editor tank = prefs.edit().putFloat(FuelTracking.CAPACITY, (float) total);
+            SharedPreferences.Editor tank = prefs.edit().putFloat(FuelTracking.CAPACITY, (float) total)
+                    .putFloat(FuelTracking.ECONOMY, (float) economyValue)
+                    .putFloat(FuelTracking.FAST, (float) fastValue);
             if (current.length() > 0 && remaining != knownFuel) {
                 tank.putFloat(FuelTracking.REMAINING, (float) remaining);
             } else if (knownFuel > total) {

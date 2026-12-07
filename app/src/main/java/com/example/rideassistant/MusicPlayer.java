@@ -5,7 +5,6 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
-import android.content.pm.ResolveInfo;
 import android.media.session.MediaController;
 import android.media.session.MediaSessionManager;
 import android.media.session.MediaSession;
@@ -73,17 +72,18 @@ final class MusicPlayer {
 
     static Map<String, String> options(Context context) {
         Map<String, String> apps = new LinkedHashMap<>();
+        String[] supported = {"com.kapp.youtube.final", "com.spotify.music",
+                "com.google.android.apps.youtube.music", "com.google.android.youtube",
+                "org.videolan.vlc", "com.google.android.music", "com.miui.player",
+                "com.apple.android.music", "com.amazon.mp3", "com.soundcloud.android",
+                "com.jio.media.jiobeats", "com.gaana", "com.bsbportal.music",
+                "com.pandora.android", "deezer.android.app", "com.aspiro.tidal"};
+        for (String name : supported) {
+            if (launch(context, name) != null) apps.putIfAbsent(name, label(context, name));
+        }
         for (MediaController player : sessions(context)) {
             String name = player.getPackageName();
-            if (!context.getPackageName().equals(name)) apps.put(name, label(context, name));
-        }
-        PackageManager packages = context.getPackageManager();
-        Intent launcher = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
-        List<ResolveInfo> installed = new ArrayList<>(packages.queryIntentActivities(launcher, 0));
-        installed.sort(new ResolveInfo.DisplayNameComparator(packages));
-        for (ResolveInfo app : installed) {
-            String name = app.activityInfo.packageName;
-            if (!context.getPackageName().equals(name)) apps.putIfAbsent(name, app.loadLabel(packages).toString());
+            if (apps.containsKey(name)) apps.put(name, label(context, name));
         }
         return apps;
     }

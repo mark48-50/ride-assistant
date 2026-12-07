@@ -16,6 +16,22 @@
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
         <intent><action android:name="android.media.browse.MediaBrowserService" /></intent>
+        <package android:name="com.kapp.youtube.final" />
+        <package android:name="com.spotify.music" />
+        <package android:name="com.google.android.apps.youtube.music" />
+        <package android:name="com.google.android.youtube" />
+        <package android:name="org.videolan.vlc" />
+        <package android:name="com.google.android.music" />
+        <package android:name="com.miui.player" />
+        <package android:name="com.apple.android.music" />
+        <package android:name="com.amazon.mp3" />
+        <package android:name="com.soundcloud.android" />
+        <package android:name="com.jio.media.jiobeats" />
+        <package android:name="com.gaana" />
+        <package android:name="com.bsbportal.music" />
+        <package android:name="com.pandora.android" />
+        <package android:name="deezer.android.app" />
+        <package android:name="com.aspiro.tidal" />
     </queries>
     <application android:theme="@style/AppTheme" android:label="Ride Assistant"
         android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher"

@@ -20,6 +20,10 @@ import org.json.JSONObject;
 final class FuelTracking {
     static final String REMAINING = "fuel_remaining_l";
     static final String CAPACITY = "fuel_capacity_l";
+    static final String ECONOMY = "bike_economy_kmpl";
+    static final String FAST = "bike_fast_kmpl";
+    static float economy(SharedPreferences prefs) { return prefs.getFloat(ECONOMY, FuelEstimate.DEFAULT_ECONOMY); }
+    static float fast(SharedPreferences prefs) { return prefs.getFloat(FAST, FuelEstimate.DEFAULT_FAST); }
     static final String PRICE = "fuel_price_per_l";
     static final String REMINDER = "fuel_reminder_km";
     private static final String WARNED = "fuel_warned";
@@ -27,7 +31,25 @@ final class FuelTracking {
     private static final int NOTIFICATION_ID = 10;
     private static final int USAGE_WINDOW_DAYS = 7;
 
-    static double recentMileage(String history, LocalDate today, ZoneId zone) {
+    static boolean hasFullWeek(String history, LocalDate today, ZoneId zone) {
+        try {
+            JSONArray rides = new JSONArray(history);
+            long earliest = Long.MAX_VALUE;
+            for (int i = 0; i < rides.length(); i++) {
+                JSONObject ride = rides.optJSONObject(i);
+                if (ride != null && ride.optDouble("distance", 0) > 0) {
+                    earliest = Math.min(earliest, ride.optLong("start", Long.MAX_VALUE));
+                }
+            }
+            return earliest != Long.MAX_VALUE
+                    && !Instant.ofEpochMilli(earliest).atZone(zone).toLocalDate()
+                    .plusDays(USAGE_WINDOW_DAYS - 1).isAfter(today);
+        } catch (JSONException invalid) {
+            return false;
+        }
+    }
+
+    static double recentMileage(String history, LocalDate today, ZoneId zone, double economy, double fast) {
         LocalDate windowStart = today.minusDays(USAGE_WINDOW_DAYS - 1);
         double totalKm = 0;
         double totalLitres = 0;
@@ -46,7 +68,7 @@ final class FuelTracking {
                     // Legacy rides store an average GPS speed but no per-segment fuel total.
                     double average = ride.optDouble("average", 0);
                     if (!(average > 0 && Double.isFinite(average))) continue;
-                    used = FuelEstimate.litres(km, average);
+                    used = FuelEstimate.litres(km, average, economy, fast);
                 }
                 totalKm += km;
                 totalLitres += used;
@@ -72,7 +94,7 @@ final class FuelTracking {
     static void checkReminder(Context context, SharedPreferences prefs) {
         float fuel = prefs.getFloat(REMAINING, -1);
         if (fuel < 0) return;
-        int km = (int) Math.floor(FuelEstimate.remainingRange(fuel));
+        int km = (int) Math.floor(FuelEstimate.remainingRange(fuel, fast(prefs)));
         NotificationManager manager = context.getSystemService(NotificationManager.class);
         if (!needsRefill(prefs)) {
             if (prefs.getBoolean(WARNED, false)) {
@@ -98,7 +120,8 @@ final class FuelTracking {
     }
 
     static boolean needsRefill(SharedPreferences prefs) {
-        return FuelEstimate.needsRefill(prefs.getFloat(REMAINING, -1),
-                prefs.getFloat(REMINDER, FuelEstimate.DEFAULT_REMINDER_KM));
+        return prefs.getFloat(REMAINING, -1) >= 0
+                && FuelEstimate.remainingRange(prefs.getFloat(REMAINING, -1), fast(prefs))
+                <= prefs.getFloat(REMINDER, FuelEstimate.DEFAULT_REMINDER_KM);
     }
 }

@@ -103,7 +103,8 @@ public final class SpeedService extends Service implements LocationListener {
             sum += segmentSpeedMillis;
             distanceKm = sum / 3600000;
             observedMs += now - lastFix;
-            double consumed = FuelEstimate.litres(segmentSpeedMillis / 3600000, segmentSpeed);
+            double consumed = FuelEstimate.litres(segmentSpeedMillis / 3600000, segmentSpeed,
+                    FuelTracking.economy(stats), FuelTracking.fast(stats));
             fuelUsed += consumed;
             if (stats.contains(FuelTracking.REMAINING)) {
                 update.putFloat(FuelTracking.REMAINING,

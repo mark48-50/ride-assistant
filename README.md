@@ -1,5 +1,9 @@
 # Ride Assistant
 
+![Ride dashboard](screenshots/ride-dashboard.png)
+
+![Navigation preview](screenshots/navigation-preview.png)
+
 Ride Assistant is a native Android dashboard for motorcycle riders. It brings GPS speed, trip history, petrol estimates, music controls, and supported Bluetooth earbud settings into one screen. The dark dashboard uses large speed digits, a real-time clock, and a slide control for starting and ending rides.
 
 ## Riding with fewer phone interactions
@@ -36,7 +40,7 @@ The rules run during an armed ride. The earbud **Auto** toggle controls mode swi
 
 Enter tank capacity and starting fuel to show an estimated tank level, fill bar, and red reserve band. Log refills in litres or rupees using the editable petrol price, which starts at ₹111/L. The trip records estimated litres used and their cost.
 
-Fuel use is estimated segment by segment from GPS distance and speed. The model uses 62.5 km/L through 65 km/h, transitions to 55 km/L between 65 and 70 km/h, and uses 55 km/L from 70 km/h upward. Remaining kilometres use the 55 km/L reserve estimate. Estimated days use the fuel remaining, average mileage from the last seven calendar days of saved trips, and the configured assumption of 40 km/day. Fuel and range update as the app records a ride. The dashboard continues to show the refill warning while the estimate is below the chosen threshold.
+Fuel use is estimated segment by segment from GPS distance and speed. In Tank settings, each rider can enter tank capacity, current fuel, mileage through 65 km/h, and mileage from 70 km/h upward. The starting mileage values are 62.5 and 55 km/L. The app interpolates between those values at 65–70 km/h. Remaining kilometres use the rider's faster mileage setting. Estimated days appear only after saved ride history spans seven calendar days. That estimate uses fuel remaining, recent mileage, and a 40 km/day assumption. Fuel and range update as the app records a ride. The dashboard continues to show the refill warning while the estimate is below the chosen threshold.
 
 ## Setup and privacy
 

@@ -4,20 +4,34 @@ final class FuelEstimate {
     static final float DEFAULT_PRICE = 111;
     static final float DEFAULT_REMINDER_KM = 30;
     static final int DAILY_DISTANCE_KM = 40;
+    static final float DEFAULT_ECONOMY = 62.5f;
+    static final float DEFAULT_FAST = 55f;
     private static final double RESERVE_MILEAGE = 55;
 
     static double mileage(double kmh) {
-        if (kmh <= 65) return 62.5;
-        if (kmh >= 70) return RESERVE_MILEAGE;
-        return 62.5 - (kmh - 65) * 1.5;
+        return mileage(kmh, DEFAULT_ECONOMY, DEFAULT_FAST);
+    }
+
+    static double mileage(double kmh, double economy, double fast) {
+        if (kmh <= 65) return economy;
+        if (kmh >= 70) return fast;
+        return economy + (fast - economy) * (kmh - 65) / 5;
     }
 
     static double litres(double distanceKm, double kmh) {
         return distanceKm / mileage(kmh);
     }
 
+    static double litres(double distanceKm, double kmh, double economy, double fast) {
+        return distanceKm / mileage(kmh, economy, fast);
+    }
+
     static double remainingRange(double litres) {
         return litres * RESERVE_MILEAGE;
+    }
+
+    static double remainingRange(double litres, double fastMileage) {
+        return litres * fastMileage;
     }
 
     static double daysRemaining(double remainingLitres, double recentKmPerLitre) {

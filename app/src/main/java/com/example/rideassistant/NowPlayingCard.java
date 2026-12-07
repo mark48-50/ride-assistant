@@ -193,7 +193,7 @@ final class NowPlayingCard extends LinearLayout {
         Context context = getContext();
         if (playerSheet != null && playerSheet.isShowing()) return;
         playerSheet = new ThemedSheet(context, "Music player");
-        playerSheet.message("Play a file or open an installed app.");
+        playerSheet.message("Play an audio file or open a music player.");
         String selected = MusicPlayer.selected(context);
         playerSheet.button("Follow active player", selected.isEmpty(), () -> changePlayer("", false));
         playerSheet.button("Play audio file", selected.equals(context.getPackageName()), () -> {
