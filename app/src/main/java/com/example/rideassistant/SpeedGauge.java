@@ -17,6 +17,7 @@ final class SpeedGauge extends View {
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF arc = new RectF(28, 28, 272, 272);
     private final RectF innerArc = new RectF(48, 48, 252, 252);
+    private final RectF fuelArc = new RectF(15, 15, 285, 285);
     private final SpeedDigits digits = new SpeedDigits();
     private final MotionTrail needleTrail = new MotionTrail();
     private final MotionTrail scaleTrail = new MotionTrail();
@@ -32,6 +33,19 @@ final class SpeedGauge extends View {
     private float needleScale = LOW_MAX;
     private float displayed, speed;
     private boolean snapDigits;
+    private float fuelFraction = -1;
+    private float reserveFraction;
+
+    void setFuel(float remaining, float capacity, float reminderKm, float reserveMileage) {
+        float fraction = remaining >= 0 && capacity > 0
+                ? FuelEstimate.tankFraction(remaining, capacity) : -1;
+        float reserve = capacity > 0 && reserveMileage > 0
+                ? Math.min(1, reminderKm / reserveMileage / capacity) : 0;
+        if (fuelFraction == fraction && reserveFraction == reserve) return;
+        fuelFraction = fraction;
+        reserveFraction = reserve;
+        invalidate();
+    }
 
     SpeedGauge(Context context, boolean expanded) {
         super(context);
@@ -178,6 +192,7 @@ final class SpeedGauge extends View {
             drawFace(canvas, needleScale, needleScale - wake);
         }
         else canvas.drawPicture(face);
+        drawFuel(canvas);
         paint.setStyle(Paint.Style.FILL);
         float orange = orangeStart(needleScale);
         float red = redStart(needleScale);
@@ -220,6 +235,25 @@ final class SpeedGauge extends View {
         snapDigits = false;
         canvas.restore();
         if (needleMoving || digitsMoving) postInvalidateOnAnimation();
+    }
+
+    private void drawFuel(Canvas canvas) {
+        if (fuelFraction < 0) return;
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeCap(Paint.Cap.ROUND);
+        paint.setStrokeWidth(5);
+        paint.setColor(0xff304046);
+        canvas.drawArc(fuelArc, START, SWEEP, false, paint);
+        if (reserveFraction > 0) {
+            paint.setColor(0xffa84d49);
+            canvas.drawArc(fuelArc, START, SWEEP * reserveFraction, false, paint);
+        }
+        if (fuelFraction > 0) {
+            paint.setColor(fuelFraction <= reserveFraction ? 0xffff8079 : CYAN);
+            canvas.drawArc(fuelArc, START, SWEEP * fuelFraction, false, paint);
+        }
+        paint.setStrokeCap(Paint.Cap.BUTT);
+        paint.setStyle(Paint.Style.FILL);
     }
 
     private void drawFace(Canvas canvas) {

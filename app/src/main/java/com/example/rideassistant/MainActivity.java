@@ -174,6 +174,10 @@ public class MainActivity extends Activity {
       gauge.setSpeed(hasReading ? stats.getFloat("live_speed", 0) : 0, hasReading ? fix : -1);
       boolean adaptive = stats.getBoolean("adaptive_dial", false);
       gauge.setExpanded(!adaptive || (riding && stats.getBoolean("dial_expanded", false)));
+      gauge.setFuel(stats.getFloat(FuelTracking.REMAINING, -1),
+          stats.getFloat(FuelTracking.CAPACITY, 0),
+          stats.getFloat(FuelTracking.REMINDER, FuelEstimate.DEFAULT_REMINDER_KM),
+          FuelTracking.fast(stats));
       if (dialScaleButton.isSelected() != adaptive) dialScaleButton.setSwitchOn(adaptive, true);
       rideButton.setRiding(riding);
       String prefix = riding ? "live_" : "last_";
