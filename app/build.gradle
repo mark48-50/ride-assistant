@@ -1,5 +1,14 @@
 plugins { id 'com.android.application' }
 
 android { namespace 'com.example.rideassistant'; compileSdk 35
-    defaultConfig { applicationId 'com.example.rideassistant'; minSdk 26; targetSdk 35; versionCode 5; versionName '0.5' }
+    defaultConfig {
+        applicationId 'com.example.rideassistant'; minSdk 26; targetSdk 35; versionCode 6; versionName '0.8.0'
+        manifestPlaceholders.rideMapsKey = providers.gradleProperty('RIDE_MAPS_API_KEY')
+            .orElse(providers.environmentVariable('RIDE_MAPS_API_KEY')).getOrElse('')
+    }
+}
+
+dependencies {
+    implementation 'com.airbnb.android:lottie:6.7.1'
+    implementation 'com.google.android.gms:play-services-maps:19.2.0'
 }

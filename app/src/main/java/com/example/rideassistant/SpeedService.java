@@ -42,7 +42,8 @@ public final class SpeedService extends Service implements LocationListener {
         if (action != null) {
             if (!started) {
                 stopSelf(id);
-            } else if (intent.getLongExtra(RideNotification.RIDE_ID, -1) == armedAt) {
+            } else if (intent.getLongExtra(RideNotification.RIDE_ID, -1) == armedAt
+                    && T200Controller.hasHeadphoneOutput(this)) {
                 rideAudio.clearPause();
                 RideNotification.control(rideAudio.currentPlayer(), action);
             }
@@ -56,10 +57,11 @@ public final class SpeedService extends Service implements LocationListener {
         stats.edit().putLong("ride_started", armedAt)
                 .remove("ride_moving_since")
                 .remove("ride_moving_wall")
-                .remove("dial_expanded")
+                .remove("dial_expanded").remove(DialRange.KEY).remove(RideAudio.RESUME_UNTIL)
                 .remove("buds_switch_at").remove("buds_next_mode")
                 .remove("live_fix").remove("live_speed").remove("live_top")
-                .remove("live_fuel_l").putFloat("live_fuel_price",
+                .remove("live_fuel_l").putInt("live_fuel_model", FuelTracking.FUEL_MODEL)
+                .putFloat("live_fuel_price",
                         stats.getFloat(FuelTracking.PRICE, FuelEstimate.DEFAULT_PRICE))
                 .remove("live_average").remove("live_distance").apply();
         if (!stats.contains("last_top") && stats.contains("top")) {
@@ -68,7 +70,7 @@ public final class SpeedService extends Service implements LocationListener {
         }
         audio = getSystemService(AudioManager.class);
         gps = getSystemService(LocationManager.class);
-        rideAudio = new RideAudio(this, audio, main);
+        rideAudio = new RideAudio(this, audio, main, stats);
         rideNotification = new RideNotification(this, armedAt, stats, audio);
         startForeground(RideNotification.ID, rideNotification.build(null));
         main.post(refreshNotification);
@@ -98,18 +100,16 @@ public final class SpeedService extends Service implements LocationListener {
             update.putLong("ride_moving_since", movingSince).putLong("ride_moving_wall", rideStartClock);
         }
         if (movingSince != 0 && lastFix >= movingSince && contiguous) {
+            long interval = now - lastFix;
             double segmentSpeed = (previousSpeed + speed) / 2;
-            double segmentSpeedMillis = segmentSpeed * (now - lastFix);
+            double segmentSpeedMillis = segmentSpeed * interval;
             sum += segmentSpeedMillis;
             distanceKm = sum / 3600000;
-            observedMs += now - lastFix;
-            double consumed = FuelEstimate.litres(segmentSpeedMillis / 3600000, segmentSpeed,
+            observedMs += interval;
+            double consumed = FuelEstimate.segmentLitres(previousSpeed, speed, interval,
                     FuelTracking.economy(stats), FuelTracking.fast(stats));
             fuelUsed += consumed;
-            if (stats.contains(FuelTracking.REMAINING)) {
-                update.putFloat(FuelTracking.REMAINING,
-                        (float) Math.max(0, stats.getFloat(FuelTracking.REMAINING, 0) - consumed));
-            }
+            FuelTracking.recordSegment(stats, update, segmentSpeedMillis / 3600000, consumed);
         }
         previousSpeed = speed;
         lastFix = now;
@@ -126,7 +126,7 @@ public final class SpeedService extends Service implements LocationListener {
             update.putFloat("live_top", (float) top).putFloat("live_distance", (float) distanceKm)
                     .putFloat("live_fuel_l", (float) fuelUsed)
                     .putFloat("live_average", observedMs > 0 ? (float) (sum / observedMs) : 0)
-                    .putBoolean("dial_expanded", dialRange.update(speed, now, continuousDial));
+                    .putInt(DialRange.KEY, dialRange.update(speed, now, continuousDial));
         }
         SpeedPolicy.Band target = policy.update(speed, now);
         SpeedPolicy.Band pending = policy.pendingBand(now);
@@ -140,18 +140,18 @@ public final class SpeedService extends Service implements LocationListener {
         }
         update.apply();
         if (started && movingSince != 0 && stats.contains(FuelTracking.REMAINING)) FuelTracking.checkReminder(this, stats);
-        if (rideAudio == null) rideAudio = new RideAudio(this, audio, main);
-        if (speed > 2) {
-            pauseSent = false;
-            rideAudio.onMovement();
-        }
-        boolean musicActive = audio.isMusicActive();
+        if (rideAudio == null) rideAudio = new RideAudio(this, audio, main, stats);
+        if (speed > 2) pauseSent = false;
+        rideAudio.onSpeed(speed, now);
+        boolean headphones = T200Controller.hasHeadphoneOutput(this);
+        if (!headphones) rideAudio.headphonesDisconnected();
+        boolean musicActive = headphones && audio.isMusicActive();
         if (!musicActive) {
             volumeApplied = null;
             rideAudio.musicInactive();
         }
         if (target == null || !policy.canApply(target)) return;
-        if (target == SpeedPolicy.Band.STOPPED && !pauseSent && musicActive) {
+        if (target == SpeedPolicy.Band.STOPPED && movingSince != 0 && !pauseSent && musicActive) {
             pauseSent = true;
             rideAudio.pauseAtStop();
         }
@@ -192,7 +192,8 @@ public final class SpeedService extends Service implements LocationListener {
         if (stats != null) {
             SharedPreferences.Editor saved = stats.edit().remove("ride_started").remove("buds_manual_override")
                     .remove("ride_moving_since").remove("ride_moving_wall").remove("live_fix").remove("live_speed")
-                    .remove("buds_switch_at").remove("buds_next_mode").remove("dial_expanded");
+                    .remove("buds_switch_at").remove("buds_next_mode")
+                    .remove(DialRange.KEY).remove(RideAudio.RESUME_UNTIL);
             if (movingSince != 0) {
                 long duration = Math.max(0, SystemClock.elapsedRealtime() - movingSince);
                 float average = observedMs > 0 ? (float) (sum / observedMs) : 0;

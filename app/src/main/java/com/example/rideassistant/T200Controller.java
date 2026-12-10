@@ -85,6 +85,17 @@ final class T200Controller {
         } catch (SecurityException missingNearbyPermission) {
             // Android can still expose the current audio outputs without Bluetooth access.
         }
+        AudioDeviceInfo output = headphoneOutput(context);
+        if (output == null) return "";
+        CharSequence name = output.getProductName();
+        return TextUtils.isEmpty(name) ? "Connected earbuds" : name.toString();
+    }
+
+    static boolean hasHeadphoneOutput(Context context) {
+        return headphoneOutput(context) != null;
+    }
+
+    private static AudioDeviceInfo headphoneOutput(Context context) {
         AudioManager audio = context.getSystemService(AudioManager.class);
         for (AudioDeviceInfo output : audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS)) {
             switch (output.getType()) {
@@ -95,13 +106,12 @@ final class T200Controller {
                 case AudioDeviceInfo.TYPE_WIRED_HEADPHONES:
                 case AudioDeviceInfo.TYPE_WIRED_HEADSET:
                 case AudioDeviceInfo.TYPE_USB_HEADSET:
-                    CharSequence name = output.getProductName();
-                    return TextUtils.isEmpty(name) ? "Connected audio device" : name.toString();
+                    return output;
                 default:
                     break;
             }
         }
-        return "";
+        return null;
     }
 
     private static BluetoothDevice firstConnected(BluetoothProfile profile) {

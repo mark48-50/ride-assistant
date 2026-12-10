@@ -1,8 +1,7 @@
 package com.example.rideassistant;
 
-import android.content.ComponentName;
 import android.content.Context;
-import android.content.Intent;
+import android.content.SharedPreferences;
 import android.media.AudioManager;
 import android.media.session.MediaController;
 import android.media.session.PlaybackState;
@@ -12,21 +11,36 @@ import android.view.KeyEvent;
 
 final class RideAudio {
     private static final int STREAM = AudioManager.STREAM_MUSIC;
-    private static final String YMUSIC = "com.kapp.youtube.final";
+    static final String RESUME_UNTIL = "music_resume_until";
+    private static final String MANUAL_CONTROL = "manual_music_control";
+    static final long RESUME_WINDOW_MS = 120_000;
     private final Context context;
     private final AudioManager audio;
     private final Handler main;
-    private MediaController pausedPlayer, resumingPlayer;
-    private long pausedAt, resumeDeadline;
+    private final SharedPreferences stats;
+    private MediaController pausedPlayer;
+    private long pausedAt, resumeUntil, lastMovingFix = -1, attemptUntil;
+    private int attempts;
     private int pauseVolume, targetVolume, lastFadeStep;
-    private boolean pauseConfirmed, fading;
-    private String pausedTrack;
+    private boolean pauseConfirmed, fading, attempting;
+    private String pausedTrack, selectedPackage;
 
-    RideAudio(Context context, AudioManager audio, Handler main) {
+    RideAudio(Context context, AudioManager audio, Handler main, SharedPreferences stats) {
         this.context = context;
         this.audio = audio;
         this.main = main;
+        this.stats = stats;
+        stats.registerOnSharedPreferenceChangeListener(manualControl);
     }
+
+    static void userControl(Context context) {
+        context.getSharedPreferences("ride_speed", Context.MODE_PRIVATE).edit()
+                .putLong(MANUAL_CONTROL, SystemClock.elapsedRealtimeNanos()).apply();
+    }
+
+    private final SharedPreferences.OnSharedPreferenceChangeListener manualControl = (prefs, key) -> {
+        if (MANUAL_CONTROL.equals(key)) clearPause();
+    };
 
     MediaController currentPlayer() {
         return MusicPlayer.current(context);
@@ -34,75 +48,105 @@ final class RideAudio {
 
     private final MediaController.Callback pauseListener = new MediaController.Callback() {
         @Override public void onPlaybackStateChanged(PlaybackState state) {
-            if (state == null) clearPause();
-            else if (state.getState() == PlaybackState.STATE_PAUSED) pauseConfirmed = true;
-            else if (pauseConfirmed || state.getState() == PlaybackState.STATE_STOPPED) clearPause();
+            checkResume();
         }
 
         @Override public void onMetadataChanged(android.media.MediaMetadata metadata) {
-            if (!trackKey(metadata).equals(pausedTrack)) clearPause();
+            if (pausedPlayer != null && !trackKey(metadata).equals(pausedTrack)) clearPause();
         }
         @Override public void onSessionDestroyed() { clearPause(); }
     };
 
     void pauseAtStop() {
+        if (!T200Controller.hasHeadphoneOutput(context)) return;
+        MediaController player = currentPlayer();
+        if (state(player) != PlaybackState.STATE_PLAYING) return;
         clearPause();
         cancelRamp();
-        MediaController player = currentPlayer();
-        if (player == null) {
-            if (YMUSIC.equals(MusicPlayer.selected(context))) context.sendBroadcast(new Intent(Intent.ACTION_MEDIA_BUTTON)
-                    .setComponent(new ComponentName(YMUSIC, "androidx.media.session.MediaButtonReceiver"))
-                    .putExtra(Intent.EXTRA_KEY_EVENT, new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_PAUSE)));
-            return;
-        }
-        if (state(player) != PlaybackState.STATE_PLAYING) return;
         pausedPlayer = player;
         pausedAt = SystemClock.elapsedRealtime();
         pauseVolume = audio.getStreamVolume(STREAM);
         pausedTrack = trackKey(player.getMetadata());
+        selectedPackage = MusicPlayer.selected(context);
         player.registerCallback(pauseListener, main);
-        player.getTransportControls().pause();
+        RideNotification.control(player, RideNotification.PAUSE);
+        main.postDelayed(waitForResume, 150);
     }
 
-    void onMovement() {
+    void onSpeed(double speed, long fixTime) {
+        lastMovingFix = speed > 2 ? fixTime : -1;
+        if (pausedPlayer != null && speed > 2) checkResume();
+    }
+
+    private void checkResume() {
+        main.removeCallbacks(waitForResume);
         if (pausedPlayer == null) return;
-        MediaController player = pausedPlayer;
         long now = SystemClock.elapsedRealtime();
-        int playback = state(player);
-        if (!pauseConfirmed && playback == PlaybackState.STATE_PLAYING && now - pausedAt < 1500) return;
-        boolean eligible = now - pausedAt < 60_000 && playback == PlaybackState.STATE_PAUSED;
-        clearPause();
-        if (!eligible || audio.isMusicActive()) return;
-        MediaController active = currentPlayer();
-        if (active == null || !active.getSessionToken().equals(player.getSessionToken())) return;
+        int playback = state(pausedPlayer);
+        if (!T200Controller.hasHeadphoneOutput(context)
+                || !selectedPackage.equals(MusicPlayer.selected(context))
+                || playback == PlaybackState.STATE_NONE || playback == PlaybackState.STATE_STOPPED
+                || playback == PlaybackState.STATE_ERROR) {
+            clearPause();
+            return;
+        }
+        if (pauseConfirmed && playback == PlaybackState.STATE_PLAYING) {
+            boolean resumed = attempting;
+            attempting = false;
+            clearPause();
+            if (resumed) main.post(ramp);
+            return;
+        }
+        if (pauseConfirmed ? now >= resumeUntil : now - pausedAt >= 3000) {
+            clearPause();
+            return;
+        }
+        if (playback == PlaybackState.STATE_PAUSED && !pauseConfirmed) {
+            pauseConfirmed = true;
+            resumeUntil = now + RESUME_WINDOW_MS;
+            stats.edit().putLong(RESUME_UNTIL, resumeUntil).apply();
+        }
+        if (attempting && now >= attemptUntil) {
+            cancelRamp();
+            attemptUntil = now + 750;
+        }
+        if (!attempting && now >= attemptUntil && pauseConfirmed && playback == PlaybackState.STATE_PAUSED
+                && lastMovingFix >= 0 && now - lastMovingFix <= 3000) {
+            MediaController active = currentPlayer();
+            if (active != null && !active.getSessionToken().equals(pausedPlayer.getSessionToken())
+                    && state(active) == PlaybackState.STATE_PLAYING) {
+                clearPause();
+                return;
+            }
+            tryResume(now);
+        }
+        main.postDelayed(waitForResume, 250);
+    }
+
+    private void tryResume(long now) {
         targetVolume = pauseVolume;
         fading = true;
-        lastFadeStep = 0;
+        attempting = true;
         setVolume(0);
-        resumingPlayer = active;
-        resumeDeadline = now + 2200;
-        active.getTransportControls().play();
-        main.post(waitForResume);
+        lastFadeStep = audio.getStreamVolume(STREAM);
+        attemptUntil = now + 2500;
+        if (attempts++ == 0) {
+            pausedPlayer.getTransportControls().play();
+        } else {
+            // An explicit PLAY key is safe to retry even if the player is slow to update.
+            int key = KeyEvent.KEYCODE_MEDIA_PLAY;
+            boolean sent = pausedPlayer.dispatchMediaButtonEvent(new KeyEvent(KeyEvent.ACTION_DOWN, key));
+            pausedPlayer.dispatchMediaButtonEvent(new KeyEvent(KeyEvent.ACTION_UP, key));
+            if (!sent) pausedPlayer.getTransportControls().play();
+        }
     }
 
-    private final Runnable waitForResume = new Runnable() {
-        @Override public void run() {
-            int state = state(resumingPlayer);
-            if (state == PlaybackState.STATE_PLAYING) {
-                resumingPlayer = null;
-                main.post(ramp);
-            } else if (SystemClock.elapsedRealtime() >= resumeDeadline) {
-                cancelRamp();
-            } else {
-                main.postDelayed(this, 100);
-            }
-        }
-    };
+    private final Runnable waitForResume = this::checkResume;
 
     void applyPercent(int percent) {
         int steps = Math.round(audio.getStreamMaxVolume(STREAM) * percent / 100f);
         targetVolume = steps;
-        if (resumingPlayer == null) {
+        if (!attempting) {
             main.removeCallbacks(ramp);
             main.post(ramp);
         }
@@ -110,6 +154,11 @@ final class RideAudio {
 
     void musicInactive() {
         if (!fading) main.removeCallbacks(ramp);
+    }
+
+    void headphonesDisconnected() {
+        clearPause();
+        cancelRamp();
     }
 
     private final Runnable ramp = new Runnable() {
@@ -136,8 +185,7 @@ final class RideAudio {
 
     void cancelRamp() {
         main.removeCallbacks(ramp);
-        main.removeCallbacks(waitForResume);
-        resumingPlayer = null;
+        attempting = false;
         if (fading && audio.getStreamVolume(STREAM) == lastFadeStep) setVolume(targetVolume);
         fading = false;
     }
@@ -145,12 +193,18 @@ final class RideAudio {
     void close() {
         cancelRamp();
         clearPause();
+        stats.unregisterOnSharedPreferenceChangeListener(manualControl);
     }
 
     void clearPause() {
+        main.removeCallbacks(waitForResume);
+        if (attempting) cancelRamp();
         if (pausedPlayer != null) pausedPlayer.unregisterCallback(pauseListener);
         pausedPlayer = null;
         pauseConfirmed = false;
+        attemptUntil = 0;
+        attempts = 0;
+        if (stats.contains(RESUME_UNTIL)) stats.edit().remove(RESUME_UNTIL).apply();
     }
 
     private static int state(MediaController controller) {

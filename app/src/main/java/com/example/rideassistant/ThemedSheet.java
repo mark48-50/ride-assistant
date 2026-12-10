@@ -1,6 +1,7 @@
 package com.example.rideassistant;
 
 import android.app.Dialog;
+import android.animation.ValueAnimator;
 import android.content.Context;
 import android.content.res.ColorStateList;
 import android.graphics.Typeface;
@@ -22,11 +23,13 @@ final class ThemedSheet {
     private final Context context;
     private final Dialog dialog;
     private final LinearLayout body;
+    private final ScrollView scroll;
+    private ValueAnimator alertPulse;
 
     ThemedSheet(Context context, String title) {
         this.context = context;
         dialog = new Dialog(context);
-        ScrollView scroll = new ScrollView(context);
+        scroll = new ScrollView(context);
         body = new LinearLayout(context);
         body.setOrientation(LinearLayout.VERTICAL);
         body.setPadding(dp(18), dp(18), dp(18), dp(18));
@@ -36,6 +39,26 @@ final class ThemedSheet {
         TextView heading = text(title, 24, INK);
         heading.setTypeface(Typeface.DEFAULT_BOLD);
         body.addView(heading);
+        dialog.setOnDismissListener(ignored -> {
+            if (alertPulse != null) alertPulse.cancel();
+        });
+    }
+
+    void setAlertGlow() {
+        final int coral = 0xffff8079;
+        body.setBackground(surface(PANEL, coral, 22));
+        scroll.setPadding(dp(12), dp(12), dp(12), dp(12));
+        scroll.setClipToPadding(false);
+        if (Build.VERSION.SDK_INT >= 28) {
+            body.setOutlineAmbientShadowColor(coral);
+            body.setOutlineSpotShadowColor(coral);
+        }
+        alertPulse = ValueAnimator.ofFloat(0f, 1f);
+        alertPulse.setDuration(1400);
+        alertPulse.setRepeatCount(ValueAnimator.INFINITE);
+        alertPulse.setRepeatMode(ValueAnimator.REVERSE);
+        alertPulse.addUpdateListener(frame -> body.setElevation(
+                dp(8) + dp(8) * (float) frame.getAnimatedValue()));
     }
 
     TextView message(String text) {
@@ -64,6 +87,7 @@ final class ThemedSheet {
         window.setBackgroundDrawable(new ColorDrawable(android.graphics.Color.TRANSPARENT));
         window.setGravity(Gravity.CENTER);
         dialog.show();
+        if (alertPulse != null) alertPulse.start();
         int available = context.getResources().getDisplayMetrics().widthPixels - dp(32);
         window.setLayout(Math.min(dp(420), available), LinearLayout.LayoutParams.WRAP_CONTENT);
         if (Build.VERSION.SDK_INT >= 30 && window.getInsetsController() != null) {

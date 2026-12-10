@@ -34,7 +34,7 @@ public final class DashboardProbe extends Instrumentation {
     private boolean recoverProbe;
     private static final String[] KEYS = {
         "ride_started", "ride_moving_since", "live_speed", "live_fix",
-        "dial_expanded", "buds_mode", "buds_next_mode", "buds_switch_at", "buds_manual_override",
+        "dial_max", "buds_mode", "buds_next_mode", "buds_switch_at", "buds_manual_override",
         "status", "adaptive_dial", "ride_history"
     };
 
@@ -52,9 +52,9 @@ public final class DashboardProbe extends Instrumentation {
         SharedPreferences prefs = getTargetContext().getSharedPreferences("ride_speed", 0);
         if (recoverProbe && prefs.contains("ride_started") && !prefs.contains("ride_moving_wall")
                 && prefs.getLong("ride_started", -1) == prefs.getLong("ride_moving_since", -2)
-                && prefs.getFloat("live_speed", -1) == 28f && !prefs.getBoolean("dial_expanded", true)) {
+                && prefs.getFloat("live_speed", -1) == 28f && prefs.getInt("dial_max", 0) == 60) {
             prefs.edit().remove("ride_started").remove("ride_moving_since")
-                    .remove("live_fix").remove("live_speed").remove("dial_expanded").commit();
+                    .remove("live_fix").remove("live_speed").remove("dial_max").commit();
         }
         Map<String, ?> before = prefs.getAll();
         boolean staged = false;
@@ -75,6 +75,7 @@ public final class DashboardProbe extends Instrumentation {
             boolean connected = next.isEnabled();
             verifyGpsProcessing(activity);
             verifyFuelBar(activity);
+            verifyRefillReplay(activity);
             verifySectionOrder(activity);
             verifyDigitMorphAndRefreshRate(activity, gauge);
             verifySweepInterruption(gauge);
@@ -88,7 +89,7 @@ public final class DashboardProbe extends Instrumentation {
                     .putBoolean("adaptive_dial", true).putBoolean("buds_manual_override", false)
                     .putInt("buds_mode", 1).putInt("buds_next_mode", 8)
                     .putLong("buds_switch_at", now + 5000).putLong("live_fix", now)
-                    .putFloat("live_speed", 54).putBoolean("dial_expanded", true).commit();
+                    .putFloat("live_speed", 54).putInt("dial_max", 90).commit();
 
             SystemClock.sleep(95);
             float frameSpeed = (float) field(gauge, "displayed");
@@ -117,8 +118,9 @@ public final class DashboardProbe extends Instrumentation {
                         "Mode controls were active while the buds were disconnected.");
             }
             SystemClock.sleep(450);
-            check(Math.abs((float) field(gauge, "needleScale") - 140) < 0.01f,
-                    "The dial did not settle at 140.");
+            check(Math.abs((float) field(gauge, "needleScale") - 90) < 0.01f,
+                    "The dial did not settle at 90.");
+            SystemClock.sleep(1500);
             check((float) field(gauge, "displayed") == 54
                     && !(boolean) field(gauge, "tracking"), "The needle did not hold its position.");
 
@@ -138,8 +140,8 @@ public final class DashboardProbe extends Instrumentation {
 
             prefs.edit().putInt("buds_mode", 8).remove("buds_switch_at")
                     .remove("buds_next_mode").putLong("live_fix", SystemClock.elapsedRealtime())
-                    .putFloat("live_speed", 28).putBoolean("dial_expanded", false).commit();
-            SystemClock.sleep(1050);
+                    .putFloat("live_speed", 28).putInt("dial_max", 60).commit();
+            SystemClock.sleep(2600);
             if (connected) {
                 check(next.isSelected() && !confirmed.isSelected(), "Confirmed mode did not take selection.");
                 check((int) field(modes, "pending") < 0 && (int) field(modes, "selected") == 0,
@@ -223,15 +225,16 @@ public final class DashboardProbe extends Instrumentation {
                     TextView remaining = (TextView) field(panel, "range");
                     TextView warning = (TextView) field(panel, "reserve");
                     TextView days = (TextView) field(panel, "days");
-                    check("0.50 / 8 L".contentEquals(remaining.getText())
+                    check("Est. 0.5 / 8 L".contentEquals(remaining.getText())
                             && warning.getText().toString().contains("Refill soon · 27 km remaining"),
                             "The known low level did not show a refill warning.");
-                    check("Est. under 1 day · 40 km/day".contentEquals(days.getText()),
-                            "The estimate should use 40 km/day even before any ride is saved.");
+                    check("Distance after your first completed ride".contentEquals(days.getText()),
+                            "The panel estimated time without any ride history.");
                     check(Math.abs((float) field(bar, "level") - 0.0625f) < 0.0001
                             && (float) field(bar, "reserve") > (float) field(bar, "level"),
                             "The tank bar did not correctly show reserve.");
-                    tank.edit().putFloat("fuel_remaining_l", 2).apply();
+                    tank.edit().putFloat("fuel_remaining_l", 2).putLong("fuel_refill_at", 1)
+                            .putFloat("fuel_since_refill_km", 30).putFloat("fuel_since_refill_l", 0.625f).apply();
                     java.time.ZoneId zone = java.time.ZoneId.systemDefault();
                     java.time.LocalDate day = java.time.LocalDate.now(zone);
                     long today = day.atStartOfDay(zone).toInstant().toEpochMilli();
@@ -240,24 +243,60 @@ public final class DashboardProbe extends Instrumentation {
                     tank.edit().putString("ride_history", "[{\"end\":" + today + ",\"distance\":15,\"average\":60},"
                             + "{\"end\":" + earlier + ",\"distance\":15,\"average\":60}]").apply();
                     refresh.invoke(panel);
-                    check("Est. 3.1 days · 40 km/day".contentEquals(days.getText()),
-                            "The estimate did not use legacy ride speed and the configured 40 km/day.");
+                    check("Est. 6.4 days · Last riding day 15.0 km".contentEquals(days.getText()),
+                            "The estimate did not use mileage since refueling and the last riding day.");
                     tank.edit().putString("ride_history", "[{\"end\":" + today + ",\"distance\":15,\"average\":60,\"fuel_l\":0.25},"
                             + "{\"end\":" + earlier + ",\"distance\":15,\"average\":60,\"fuel_l\":0.375},"
                             + "{\"end\":" + outside + ",\"distance\":75,\"average\":60,\"fuel_l\":1}]").apply();
                     refresh.invoke(panel);
-                    check("Est. 2.4 days · 40 km/day".contentEquals(days.getText()),
-                            "The estimate did not include day six and exclude day seven.");
+                    check("Est. 6.4 days · Last riding day 15.0 km".contentEquals(days.getText()),
+                            "Unrelated history changed the tank mileage.");
                     tank.edit().putFloat("fuel_remaining_l", 3).apply();
                     refresh.invoke(panel);
                     check(!warning.getText().toString().contains("Refill soon")
-                            && "165 km remaining".contentEquals(warning.getText())
-                            && "Est. 3.6 days · 40 km/day".contentEquals(days.getText())
+                            && "144 km remaining".contentEquals(warning.getText())
+                            && "Est. 9.6 days · Last riding day 15.0 km".contentEquals(days.getText())
                             && (float) field(bar, "level") == 0.375f, "The fuel status did not update after refilling.");
                 } catch (ReflectiveOperationException failure) {
                     throw new AssertionError(failure);
                 }
             });
+        } finally {
+            activity.deleteSharedPreferences(name);
+        }
+    }
+
+    private void verifyRefillReplay(Activity activity) throws Exception {
+        String name = "ride_assistant_refill_replay_probe";
+        SharedPreferences tank = activity.getSharedPreferences(name, 0);
+        Class<?> type = Class.forName("com.example.rideassistant.FuelTracking");
+        java.lang.reflect.Method restore = type.getDeclaredMethod("restoreLegacyRefill", SharedPreferences.class);
+        restore.setAccessible(true);
+        java.lang.reflect.Method range = type.getDeclaredMethod("remainingRange", SharedPreferences.class);
+        range.setAccessible(true);
+        String before = "{\"start\":100,\"distance\":0.1,\"fuel_l\":0.002,\"fuel_cost\":0.222}";
+        String after = "{\"start\":200,\"distance\":0.1,\"fuel_l\":0.002,\"fuel_cost\":0.24312,"
+                + "\"route\":[[0,0,0,500],[3600,0,0,500],[7200,0,0,500]]}";
+        try {
+            tank.edit().clear().putFloat("fuel_remaining_l", 4.998f).putFloat("fuel_last_refill_l", 5)
+                    .putFloat("fuel_capacity_l", 9).putFloat("fuel_price_per_l", 121.56f)
+                    .putString("ride_history", "[" + after + "]").commit();
+            restore.invoke(null, tank);
+            check(!tank.contains("fuel_refill_at"), "Legacy refill was inferred without a price boundary.");
+            tank.edit().putString("ride_history", "[" + before + "," + after + "]").commit();
+            restore.invoke(null, tank);
+            org.json.JSONArray rides = new org.json.JSONArray(tank.getString("ride_history", "[]"));
+            float remaining = tank.getFloat("fuel_remaining_l", 0);
+            check(rides.length() == 2 && rides.getJSONObject(0).getDouble("fuel_l") == 0.002
+                    && Math.abs(rides.getJSONObject(1).getDouble("fuel_l") - 0.0016) < 0.000001,
+                    "The replay did not preserve pre-refill rides and recalculate the post-refill fuel.");
+            check(tank.getLong("fuel_refill_at", 0) == 200
+                    && Math.abs(tank.getFloat("fuel_since_refill_km", 0) - 0.1) < 0.00001
+                    && Math.abs(remaining - 4.9984) < 0.00001
+                    && Math.abs((double) range.invoke(null, tank) - remaining * 5 / (0.0016 + 4.9 / 55)) < 0.001,
+                    "The existing balance or range was not reconciled.");
+            restore.invoke(null, tank);
+            check(tank.getFloat("fuel_remaining_l", 0) == remaining, "Fuel was deducted twice on reopening.");
         } finally {
             activity.deleteSharedPreferences(name);
         }
@@ -325,6 +364,7 @@ public final class DashboardProbe extends Instrumentation {
         long start = SystemClock.elapsedRealtime() - 2700;
         android.location.LocationListener service = gpsService(activity, gps, start);
         gps.edit().clear().putLong("ride_started", start).putBoolean("buds_manual_override", true)
+                .putLong("fuel_refill_at", 1)
                 .putFloat("fuel_remaining_l", 1f).commit();
         try {
             runOnMainSync(() -> {
@@ -346,8 +386,10 @@ public final class DashboardProbe extends Instrumentation {
                         && Math.abs(gps.getFloat("live_average", 0) - 40.5) < 0.01
                         && Math.abs(gps.getFloat("live_distance", 0) - 0.0225) < 0.00001,
                         "Maximum, average, or integrated distance is incorrect.");
-                check(Math.abs(gps.getFloat("fuel_remaining_l", 0) - 0.99964) < 0.00001,
-                        "Fuel remaining did not decrease with accepted GPS distance.");
+                check(Math.abs(gps.getFloat("fuel_remaining_l", 0) - 0.99304534) < 0.00001
+                        && Math.abs(gps.getFloat("fuel_since_refill_km", 0) - 0.0225) < 0.00001
+                        && Math.abs(gps.getFloat("fuel_since_refill_l", 0) - 0.00695466) < 0.00001,
+                        "Fuel remaining did not include the accepted GPS acceleration.");
                 ((android.app.Service) service).onDestroy();
             });
             org.json.JSONArray rides = new org.json.JSONArray(gps.getString("ride_history", "[]"));
@@ -359,8 +401,8 @@ public final class DashboardProbe extends Instrumentation {
                     && Math.abs(saved.getDouble("average") - 40.5) < 0.01
                     && Math.abs(saved.getDouble("distance") - 0.0225) < 0.00001,
                     "Ride totals changed when saved.");
-            check(Math.abs(saved.getDouble("fuel_l") - 0.00036) < 0.00001
-                    && Math.abs(saved.getDouble("fuel_cost") - 0.03996) < 0.00001,
+            check(Math.abs(saved.getDouble("fuel_l") - 0.00695466) < 0.00001
+                    && Math.abs(saved.getDouble("fuel_cost") - 0.77196725) < 0.00001,
                     "Trip history did not save petrol estimates.");
             java.lang.reflect.Method refill = Class.forName("com.example.rideassistant.FuelTracking")
                     .getDeclaredMethod("logRefill", SharedPreferences.class, double.class,
@@ -371,7 +413,8 @@ public final class DashboardProbe extends Instrumentation {
             check(!gps.contains("fuel_remaining_l"), "An unknown starting level became a known range.");
             refill.invoke(null, gps, 2d, 111d, 30d, 0.5d);
             refill.invoke(null, gps, 3d, 112d, 25d, -1d);
-            check(gps.getFloat("fuel_remaining_l", 0) == 5.5f && gps.getFloat("fuel_price_per_l", 0) == 112f
+            check(gps.getFloat("fuel_remaining_l", 0) == 5.5f && gps.getFloat("fuel_since_refill_km", -1) == 0
+                    && gps.getFloat("fuel_since_refill_l", -1) == 0 && gps.getFloat("fuel_price_per_l", 0) == 112f
                     && gps.getFloat("fuel_reminder_km", 0) == 25f, "Refill or reminder settings were not saved.");
             org.json.JSONArray route = new org.json.JSONArray("[[0,100,100,170],[2000,110,110,230],"
                     + "[9000,140,140,250],[11000,150,150,570],[13000,160,160,600]]");
@@ -673,8 +716,8 @@ public final class DashboardProbe extends Instrumentation {
         runOnMainSync(dial::performClick);
         SystemClock.sleep(1250);
         check(!prefs.getBoolean("adaptive_dial", true)
-                && Math.abs((float) field(gauge, "needleScale") - 140) < 0.01f,
-                "Fixed dial did not stay at 140 during a low-speed fix.");
+                && Math.abs((float) field(gauge, "needleScale") - 120) < 0.01f,
+                "Fixed dial did not stay at 120 during a low-speed fix.");
 
         Button rideButton = (Button) field(activity, "rideButton");
         org.json.JSONArray rides = new org.json.JSONArray(prefs.getString("ride_history", "[]"));
@@ -750,7 +793,7 @@ public final class DashboardProbe extends Instrumentation {
     }
 
     private static void showSpeed(SharedPreferences prefs, int speed, boolean expanded) {
-        prefs.edit().putFloat("live_speed", speed).putBoolean("dial_expanded", expanded)
+        prefs.edit().putFloat("live_speed", speed).putInt("dial_max", expanded ? 90 : 60)
                 .putLong("live_fix", SystemClock.elapsedRealtime()).commit();
     }
 

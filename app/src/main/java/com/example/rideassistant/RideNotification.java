@@ -27,7 +27,7 @@ final class RideNotification {
     private static final String CHANNEL = "gps_ride_priority";
     private static final String PREVIOUS = "com.example.rideassistant.PREVIOUS";
     private static final String PLAY = "com.example.rideassistant.PLAY";
-    private static final String PAUSE = "com.example.rideassistant.PAUSE";
+    static final String PAUSE = "com.example.rideassistant.PAUSE";
     private static final String NEXT = "com.example.rideassistant.NEXT";
     private final Context context;
     private final long rideId;
@@ -73,7 +73,7 @@ final class RideNotification {
         String distance = String.format(Locale.getDefault(), "%.2f km", stats.getFloat("live_distance", 0));
         float fuel = stats.getFloat(FuelTracking.REMAINING, -1);
         String summary = distance + (fuel < 0 ? "" : " · Fuel " +
-                (int) FuelEstimate.remainingRange(fuel, FuelTracking.fast(stats)) + " km left");
+                (int) Math.floor(FuelTracking.remainingRange(stats)) + " km left");
         boolean refill = fuel >= 0 && FuelTracking.needsRefill(stats);
         String averages = "Avg " + Math.round(stats.getFloat("live_average", 0)) + " · Max "
                 + Math.round(stats.getFloat("live_top", 0)) + " km/h";
@@ -105,7 +105,7 @@ final class RideNotification {
                 .setShowWhen(started > 0);
         if (started > 0) notice.setWhen(started).setUsesChronometer(true);
         if (Build.VERSION.SDK_INT >= 31) notice.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE);
-        if (player != null) {
+        if (player != null && T200Controller.hasHeadphoneOutput(context)) {
             MediaMetadata metadata = player.getMetadata();
             MediaDescription track = metadata == null ? null : metadata.getDescription();
             if (track != null && !TextUtils.isEmpty(track.getTitle())) {

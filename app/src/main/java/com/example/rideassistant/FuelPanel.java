@@ -28,93 +28,129 @@ import java.util.Locale;
 import org.json.JSONObject;
 
 final class FuelPanel extends LinearLayout {
-    private static final int BACK = 0xff101316, PANEL = 0xff151b20, LINE = 0xff354249;
+    private static final int BACK = 0xff0b1515, PANEL = 0xff112022, LINE = 0xff335454;
     private static final int TEXT = 0xfff3f6fc, MUTED = 0xffadb9c9, MINT = 0xff30f2e4, RED = 0xffff8079;
     private final SharedPreferences prefs;
-    private final TextView range, reserve, days;
-    private final FuelIcon icon;
+    private final TextView range, reserve, days, fullLabel;
+    private final AnimatedIcon icon;
     private final TankBar tankBar;
+    private boolean lowFuel;
     private final Runnable saved;
     private String usageHistory;
     private LocalDate usageDate;
     private ZoneId usageZone;
-    private double recentKmPerLitre;
+    private double lastRidingDayKm;
 
     FuelPanel(Context context, SharedPreferences prefs, Runnable saved) {
         super(context);
         this.prefs = prefs;
         this.saved = saved;
         setOrientation(VERTICAL);
-        setPadding(dp(12), dp(11), dp(12), dp(11));
         setBackground(surface(PANEL, LINE, 12));
-        LinearLayout content = new LinearLayout(context);
-        content.setGravity(Gravity.CENTER_VERTICAL);
-        addView(content, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
-        icon = new FuelIcon(context);
-        content.addView(icon, new LayoutParams(dp(32), dp(34)));
+        setPadding(dp(12), dp(9), dp(12), dp(8));
+        LinearLayout header = new LinearLayout(context);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        addView(header);
+        LinearLayout reading = new LinearLayout(context);
+        reading.setGravity(Gravity.CENTER_VERTICAL);
+        reading.setMinimumHeight(dp(48));
+        reading.setBackground(AnimatedIcon.actionBackground());
+        reading.setOnClickListener(v -> showTankSettings());
+        reading.setFocusable(true);
+        reading.setTooltipText("Tank settings");
+        header.addView(reading, new LayoutParams(0, WRAP_CONTENT, 1));
+        icon = new AnimatedIcon(context, IconConfig.FUEL, TEXT);
+        reading.addView(icon, new LayoutParams(dp(30), dp(34)));
+        View rule = new View(context);
+        rule.setBackgroundColor(LINE);
+        LayoutParams ruleLayout = new LayoutParams(dp(1), dp(32));
+        ruleLayout.setMarginStart(dp(7));
+        ruleLayout.setMarginEnd(dp(8));
+        reading.addView(rule, ruleLayout);
         LinearLayout values = column(context);
-        LayoutParams valueLayout = new LayoutParams(0, WRAP_CONTENT, 1);
-        valueLayout.leftMargin = dp(8);
-        content.addView(values, valueLayout);
-        range = label(context, "", 14, TEXT, true);
-        reserve = label(context, "", 12, MUTED, false);
-        days = label(context, "", 12, MUTED, false);
+        reading.addView(values, new LayoutParams(0, WRAP_CONTENT, 1));
+        range = label(context, "", 23, TEXT, true);
+        reserve = label(context, "", 14, TEXT, true);
+        range.setFontFeatureSettings("tnum");
         values.addView(range);
         values.addView(reserve);
-        values.addView(days);
-        tankBar = new TankBar(context);
-        LayoutParams barLayout = new LayoutParams(MATCH_PARENT, dp(6));
-        barLayout.topMargin = dp(12);
-        addView(tankBar, barLayout);
-        values.setOnClickListener(v -> showTankSettings());
-        values.setFocusable(true);
         Button log = button(context, "Log refill", false);
-        content.addView(log, new LayoutParams(WRAP_CONTENT, dp(42)));
+        log.setTextColor(TEXT);
+        log.setPadding(dp(12), 0, dp(12), 0);
+        android.graphics.drawable.StateListDrawable outline = new android.graphics.drawable.StateListDrawable();
+        outline.addState(new int[]{android.R.attr.state_focused}, surface(0xff204b49, MINT, 8));
+        outline.addState(new int[0], surface(BACK, MINT, 8));
+        log.setBackground(new android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(0x3830f2e4), outline, null));
+        header.addView(log, new LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
         log.setOnClickListener(v -> showRefill());
+        days = label(context, "", 13, MUTED, false);
+        addSpaced(this, days, 5);
+        tankBar = new TankBar(context);
+        LayoutParams barLayout = new LayoutParams(MATCH_PARENT, dp(26));
+        barLayout.topMargin = dp(8);
+        addView(tankBar, barLayout);
+        LinearLayout labels = new LinearLayout(context);
+        addSpaced(this, labels, 3);
+        labels.addView(label(context, "0 L", 12, MUTED, false), new LayoutParams(0, WRAP_CONTENT, 1));
+        fullLabel = label(context, "", 12, MUTED, false);
+        labels.addView(fullLabel);
         refresh();
     }
 
     void refresh() {
         float fuel = prefs.getFloat(FuelTracking.REMAINING, -1);
         float capacity = prefs.getFloat(FuelTracking.CAPACITY, 0);
-        double km = FuelEstimate.remainingRange(fuel, FuelTracking.fast(prefs));
+        double mileage = FuelTracking.projectedMileage(prefs);
+        double km = FuelEstimate.remainingRange(fuel, mileage);
         boolean low = FuelTracking.needsRefill(prefs);
+        boolean changed = lowFuel != low;
+        lowFuel = low;
+        String tank;
         if (fuel < 0) {
-            range.setText("Fuel level unknown");
+            tank = "Fuel unknown";
         } else if (capacity > 0) {
-            range.setText(String.format(Locale.getDefault(), "%.2f / %s L", fuel, printable(capacity)));
+            tank = String.format(Locale.getDefault(), "%.1f / %s L", fuel, printable(capacity));
         } else {
-            range.setText(String.format(Locale.getDefault(), "%.2f L estimated", fuel));
+            tank = String.format(Locale.getDefault(), "Est. %.1f L", fuel);
         }
+        changed |= !tank.contentEquals(range.getText());
+        if (!tank.contentEquals(range.getText())) range.setText(tank);
         String remaining = (int) Math.floor(km) + " km remaining";
+        String rangeText;
         if (low) {
-            reserve.setText("Refill soon · " + remaining);
+            rangeText = "Refill soon\n" + remaining;
         } else if (capacity <= 0) {
-            reserve.setText(fuel < 0 ? "Set tank capacity" : remaining + " · Set capacity");
+            rangeText = fuel < 0 ? "Set tank capacity" : remaining;
         } else {
-            reserve.setText(fuel < 0 ? "Set fuel level" : remaining);
+            rangeText = fuel < 0 ? "Set fuel level" : remaining;
         }
-        days.setVisibility(VISIBLE);
-        updateDays(fuel);
-        reserve.setTextColor(low ? RED : MUTED);
-        icon.setTint(low ? RED : MINT);
+        if (!rangeText.contentEquals(reserve.getText())) {
+            reserve.setText(rangeText);
+            changed = true;
+        }
+        String scaleEnd = capacity > 0 ? printable(capacity) + " L" : "Capacity unknown";
+        if (!scaleEnd.contentEquals(fullLabel.getText())) fullLabel.setText(scaleEnd);
+        updateDays(fuel, mileage);
+        reserve.setTextColor(low ? RED : TEXT);
+        icon.setIconColor(low ? RED : TEXT);
+        if (changed && fuel >= 0) icon.cue();
         double reserveLitres = prefs.getFloat(FuelTracking.REMINDER, FuelEstimate.DEFAULT_REMINDER_KM)
-                / FuelEstimate.remainingRange(1, FuelTracking.fast(prefs));
-        tankBar.update(fuel, capacity, reserveLitres);
+                / mileage;
+        tankBar.update(fuel, capacity, reserveLitres, low);
     }
 
-    private void updateDays(double remainingLitres) {
+    private void updateDays(double remainingLitres, double mileage) {
         ZoneId zone = ZoneId.systemDefault();
         LocalDate today = LocalDate.now(zone);
         String history = prefs.getString(RideHistory.KEY, "[]");
         if (!today.equals(usageDate) || !zone.equals(usageZone) || !history.equals(usageHistory)) {
-            recentKmPerLitre = FuelTracking.recentMileage(history, today, zone,
-                    FuelTracking.economy(prefs), FuelTracking.fast(prefs));
+            lastRidingDayKm = FuelTracking.averageDailyKm(history, today, zone);
             usageDate = today;
             usageZone = zone;
             usageHistory = history;
         }
-        double dailyKm = FuelTracking.averageDailyKm(history, today, zone);
+        double dailyKm = lastRidingDayKm;
         if (dailyKm <= 0) {
             days.setText("Distance after your first completed ride");
             return;
@@ -123,7 +159,6 @@ final class FuelPanel extends LinearLayout {
             days.setText(String.format(Locale.getDefault(), "Last riding day %.1f km", dailyKm));
             return;
         }
-        double mileage = recentKmPerLitre > 0 ? recentKmPerLitre : FuelTracking.fast(prefs);
         double estimate = FuelEstimate.daysRemaining(remainingLitres, mileage, dailyKm);
         String label;
         if (estimate == 0) label = "Est. 0 days";
@@ -141,13 +176,24 @@ final class FuelPanel extends LinearLayout {
         LinearLayout body = newSheet(dialog, "Tank settings");
         float knownCapacity = prefs.getFloat(FuelTracking.CAPACITY, 0);
         float knownFuel = prefs.getFloat(FuelTracking.REMAINING, -1);
+        addSpaced(body, label(context, days.getText().toString(), 13, MUTED, false), 6);
+        if (FuelTracking.hasRefillBaseline(prefs)) {
+            String stats = String.format(Locale.getDefault(),
+                    "%.1f km tracked · %.2f L used\nRange uses %.1f km/L",
+                    FuelTracking.trackedKm(prefs), FuelTracking.trackedLitres(prefs),
+                    FuelTracking.projectedMileage(prefs));
+            addSpaced(body, label(context, stats, 14, MUTED, false), 8);
+        } else if (knownFuel >= 0) {
+            addSpaced(body, label(context, "Log a refill to base your range on the rides that follow.",
+                    14, MUTED, false), 8);
+        }
         EditText capacity = labeledInput(body, "Tank capacity (L)",
                 knownCapacity > 0 ? printable(knownCapacity) : "", "Enter your usable capacity");
-        EditText economy = labeledInput(body, "Mileage up to 65 km/h (km/L)",
+        EditText economy = labeledInput(body, "Steady mileage near 50 km/h (km/L)",
                 printable(FuelTracking.economy(prefs)), "62.5");
-        EditText fast = labeledInput(body, "Mileage from 70 km/h (km/L)",
+        EditText fast = labeledInput(body, "Steady mileage at 70 km/h (km/L)",
                 printable(FuelTracking.fast(prefs)), "55");
-        EditText current = labeledInput(body, "Fuel currently in tank (L)",
+        EditText current = labeledInput(body, "Correct estimated tank level (L)",
                 knownFuel >= 0 ? printable(knownFuel) : "", "Optional · enter 0 if empty");
         Button save = button(context, "Save tank", true);
         addSpaced(body, save, 14);
@@ -176,7 +222,7 @@ final class FuelPanel extends LinearLayout {
                     .putFloat(FuelTracking.ECONOMY, (float) economyValue)
                     .putFloat(FuelTracking.FAST, (float) fastValue);
             if (current.length() > 0 && remaining != knownFuel) {
-                tank.putFloat(FuelTracking.REMAINING, (float) remaining);
+                FuelTracking.correctTankLevel(prefs, tank, remaining);
             } else if (knownFuel > total) {
                 current.setError("Update the fuel level to fit the tank");
                 return;
@@ -192,32 +238,37 @@ final class FuelPanel extends LinearLayout {
     static View tripSummary(Context context, JSONObject ride) {
         LinearLayout row = new LinearLayout(context);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(context, 12), dp(context, 9), dp(context, 10), dp(context, 9));
-        row.setBackground(surface(context, PANEL, LINE, 12));
-        FuelIcon icon = new FuelIcon(context);
-        row.addView(icon, new LayoutParams(dp(context, 32), dp(context, 36)));
-        LinearLayout used = column(context);
-        LayoutParams usedLayout = new LayoutParams(0, WRAP_CONTENT, 1);
-        usedLayout.leftMargin = dp(context, 8);
-        row.addView(used, usedLayout);
-        used.addView(label(context, "Petrol used", 14, MUTED, false));
+        AnimatedIcon icon = new AnimatedIcon(context, IconConfig.FUEL, MINT);
+        row.addView(icon, new LayoutParams(dp(context, 21), dp(context, 26)));
         if (ride.has("fuel_l")) {
-            used.addView(label(context, String.format(Locale.getDefault(), "%.2f L", ride.optDouble("fuel_l", 0)),
-                    23, TEXT, true));
-            used.addView(label(context, "Estimated", 12, MUTED, false));
-            LinearLayout cost = column(context);
-            cost.setGravity(Gravity.END);
-            row.addView(cost);
-            cost.addView(label(context, String.format(Locale.getDefault(), "₹%.2f", ride.optDouble("fuel_cost", 0)),
-                    23, TEXT, true));
-            cost.addView(label(context, "Estimated cost", 12, MUTED, false));
+            double litres = ride.optDouble("fuel_l", 0);
+            double distance = ride.optDouble("distance", 0);
+            tripFuelValue(row, "Petrol estimate", String.format(Locale.getDefault(), "%.2f L", litres));
+            String mileage = litres > 0 && distance > 0
+                    ? String.format(Locale.getDefault(), "%.1f km/L", distance / litres) : "—";
+            tripFuelValue(row, "Effective mileage", mileage);
+            tripFuelValue(row, "Estimated cost", String.format(Locale.getDefault(), "₹%.2f",
+                    ride.optDouble("fuel_cost", 0)));
         } else {
-            used.addView(label(context, "Estimate unavailable", 14, TEXT, false));
+            tripFuelValue(row, "Petrol estimate", "Unavailable");
         }
         return row;
     }
 
-    private void showRefill() {
+    private static void tripFuelValue(LinearLayout row, String name, String value) {
+        Context context = row.getContext();
+        LinearLayout col = column(context);
+        col.setPadding(dp(context, 7), 0, dp(context, 2), 0);
+        col.addView(label(context, name, 11, MUTED, false));
+        TextView result = label(context, value, 16, TEXT, true);
+        result.setSingleLine();
+        result.setFontFeatureSettings("tnum");
+        result.setAutoSizeTextTypeUniformWithConfiguration(11, 16, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
+        col.addView(result, new LayoutParams(MATCH_PARENT, dp(context, 29)));
+        row.addView(col, new LayoutParams(0, WRAP_CONTENT, 1));
+    }
+
+    void showRefill() {
         Context context = getContext();
         Dialog dialog = new Dialog(context);
         LinearLayout body = newSheet(dialog, "Log refill");
@@ -424,73 +475,63 @@ final class FuelPanel extends LinearLayout {
 
     private static final class TankBar extends View {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private float level, reserve;
+        private float remaining = -1, capacity, warning;
+        private boolean low;
 
         TankBar(Context context) {
             super(context);
             setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         }
 
-        void update(float remaining, float capacity, double reserveLitres) {
-            float next = FuelEstimate.tankFraction(remaining, capacity);
-            float limit = FuelEstimate.tankFraction(reserveLitres, capacity);
-            if (next == level && limit == reserve) return;
-            level = next;
-            reserve = limit;
+        void update(float fuel, float capacity, double reserveLitres, boolean low) {
+            float warning = (float) Math.min(reserveLitres, capacity);
+            if (remaining == fuel && this.capacity == capacity && this.warning == warning && this.low == low) return;
+            remaining = fuel;
+            this.capacity = capacity;
+            this.warning = warning;
+            this.low = low;
             invalidate();
         }
 
         @Override protected void onDraw(Canvas canvas) {
-            float width = getWidth(), height = getHeight(), corner = height / 2;
-            paint.setColor(LINE);
-            canvas.drawRoundRect(0, 0, width, height, corner, corner, paint);
-            span(canvas, 0, reserve * width, 0xff63383c, width, height, corner);
-            span(canvas, 0, Math.min(level, reserve) * width, RED, width, height, corner);
-            span(canvas, reserve * width, level * width, MINT, width, height, corner);
-        }
-
-        private void span(Canvas canvas, float from, float to, int color,
-                float width, float height, float corner) {
-            if (to <= from) return;
-            canvas.save();
-            canvas.clipRect(from, 0, to, height);
-            paint.setColor(color);
-            canvas.drawRoundRect(0, 0, width, height, corner, corner, paint);
-            canvas.restore();
-        }
-    }
-
-    private static final class FuelIcon extends View {
-        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-
-        FuelIcon(Context context) {
-            super(context);
-            paint.setColor(MINT);
-            paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(1.8f);
-            paint.setStrokeCap(Paint.Cap.ROUND);
-            setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
-        }
-
-        void setTint(int color) {
-            if (paint.getColor() == color) return;
-            paint.setColor(color);
-            invalidate();
-        }
-
-        @Override protected void onDraw(Canvas canvas) {
-            float scale = Math.min(getWidth(), getHeight()) / 28f;
-            canvas.save();
-            canvas.translate((getWidth() - 24 * scale) / 2, (getHeight() - 24 * scale) / 2);
-            canvas.scale(scale, scale);
-            canvas.drawRoundRect(3, 2, 15, 21, 2, 2, paint);
-            canvas.drawRect(6, 5, 12, 10, paint);
-            canvas.drawLine(1, 21, 17, 21, paint);
-            canvas.drawLine(17, 5, 22, 10, paint);
-            canvas.drawLine(22, 10, 22, 17, paint);
-            canvas.drawArc(16, 14, 22, 20, 0, 180, false, paint);
-            canvas.drawLine(16, 17, 16, 14, paint);
-            canvas.restore();
+            float width = getWidth(), height = getHeight();
+            float density = getResources().getDisplayMetrics().density;
+            float radius = 3 * density;
+            paint.setColor(0xff1f3c3c);
+            if (capacity <= 0 || width <= 0) {
+                canvas.drawRoundRect(0, 0, width, height, radius, radius, paint);
+                return;
+            }
+            // Group litres only when individual cells would be too small to distinguish.
+            int visibleCells = Math.max(1, (int) (width / (7 * density)));
+            double litresPerCell = Math.max(1, Math.ceil((double) capacity / visibleCells));
+            int count = (int) Math.ceil(capacity / litresPerCell);
+            float gap = 2 * density;
+            double pixelsPerLitre = (width - (count - 1) * gap) / capacity;
+            float notch = 0;
+            for (int i = 0; i < count; i++) {
+                double from = i * litresPerCell;
+                double to = Math.min(from + litresPerCell, capacity);
+                float left = (float) (from * pixelsPerLitre + i * gap);
+                float right = (float) (to * pixelsPerLitre + i * gap);
+                paint.setColor(0xff1f3c3c);
+                canvas.drawRoundRect(left, 0, right, height, radius, radius, paint);
+                if (remaining > from) {
+                    float filled = (float) (left + (Math.min(remaining, to) - from) * pixelsPerLitre);
+                    canvas.save();
+                    canvas.clipRect(left, 0, filled, height);
+                    paint.setColor(low ? RED : MINT);
+                    canvas.drawRoundRect(left, 0, right, height, radius, radius, paint);
+                    canvas.restore();
+                }
+                if (warning > from && warning <= to) notch = (float) (left + (warning - from) * pixelsPerLitre);
+            }
+            if (remaining >= 0 && warning > 0) {
+                notch = Math.min(width - density, Math.max(density, notch));
+                paint.setColor(RED);
+                canvas.drawRoundRect(notch - density, height * .70f, notch + density, height,
+                        density, density, paint);
+            }
         }
     }
 }

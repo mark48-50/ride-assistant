@@ -4,8 +4,6 @@
 
 ![Ride dashboard](screenshots/ride-dashboard.png)
 
-![Navigation preview](screenshots/navigation-preview.png)
-
 Ride Assistant is a native Android dashboard for motorcycle riders. It brings GPS speed, trip history, petrol estimates, music controls, and supported Bluetooth earbud settings into one screen. The dark dashboard uses large speed digits, a real-time clock, and a slide control for starting and ending rides.
 
 ## Riding with fewer phone interactions
@@ -17,10 +15,10 @@ Keep your attention on traffic and handle the phone when parked. Use the motorcy
 ## GPS dashboard and ride history
 
 - **Ride control.** Slide right to arm GPS tracking and left to end it. The startup needle sweep is visual. Duration, distance, average speed, and top speed start at zero and begin recording when GPS first reports movement above 2 km/h.
-- **Speedometer.** Choose a fixed 0–140 km/h dial or an adaptive dial that starts at 0–60, expands after three seconds above 50 km/h, and contracts after five seconds below 40 km/h. The compact scale marks 30–45 km/h in orange and 45–60 km/h in red. The wide dial marks a 30–50 km/h economy band. A separate outer arc shows estimated petrol as a share of tank capacity and turns red in the refill range. The needle and digital readout animate between accepted GPS samples. The dashboard requests up to 120 Hz on supported displays.
+- **Speedometer.** Choose a fixed 0–120 km/h dial or an adaptive dial with 0–60, 0–90, and 0–120 km/h scales. A segmented petrol bar below the dial shows litres remaining and marks the refill threshold in red. The needle and digital readout animate between accepted GPS samples. The dashboard requests up to 120 Hz on supported displays.
 - **Measurements.** Distance integrates GPS speed over valid sample intervals. Average speed uses those same intervals and top speed records the highest accepted fix. GPS gaps longer than five seconds are excluded from distance and average calculations. Ride duration includes stops after movement begins.
-- **Completed trips.** Ending a recorded ride opens its summary and keeps the latest totals on the dashboard for that session. The history lists numbered rides. Tap the eye icon to see start and end times, ride stats, fuel used and estimated cost, and the route when available.
-- **Route review.** The offline GPS trace shows recorded endpoints and highlights moving sections below the trip’s average speed. It shows the recorded route without street maps or directions.
+- **Completed trips.** Ending a recorded ride opens its summary. Ride Data keeps the latest totals for that session and lists numbered rides in a timeline. Tap the eye icon to see start and end times, ride stats, fuel used and estimated cost, and the route when available.
+- **Route review.** Trip details show the recorded GPS track, its endpoints and slower stretches in amber. Builds configured for Google Maps add a dark street-map preview and a **Track only** switch. The track drawing works offline. A loop that ends at its exact starting coordinate uses a shared start/end pin on the street map.
 - **Background tracking.** An active ride uses Android’s location foreground service. The expandable ride notification shows large live speed, GPS status, duration, distance, average and top speed, remaining petrol range, earbud status, volume, and compatible media controls. Its placement depends on system notification settings.
 
 ## Music and earbuds
@@ -42,7 +40,7 @@ The rules run during an armed ride. The earbud **Auto** toggle controls mode swi
 
 Enter tank capacity and starting fuel to show an estimated tank level, fill bar, and red reserve band. Log refills in litres or rupees using the editable petrol price, which starts at ₹111/L. The trip records estimated litres used and their cost.
 
-Fuel use is estimated segment by segment from GPS distance and speed. In Tank settings, each rider can enter tank capacity, current fuel, mileage through 65 km/h, and mileage from 70 km/h upward. The starting mileage values are 62.5 and 55 km/L. The app interpolates between those values at 65–70 km/h. Remaining kilometres use the rider's faster mileage setting. The fuel panel shows the total kilometres from the most recent day with completed rides. Estimated days divide remaining range by that day's riding distance. Fuel and range update as the app records a ride. The dashboard continues to show the refill warning while the estimate is below the chosen threshold.
+The app estimates fuel use for each GPS segment from distance, speed, and positive acceleration. The default steady mileage is 62.5 km/L near 50 km/h and 55 km/L at 70 km/h. Mileage falls further at higher speeds, and hard acceleration adds fuel use over the steady estimate. Tank settings let you edit the mileage values and correct the estimated fuel level. Range is remaining fuel multiplied by the effective mileage from all tracked riding since the last logged refill, including the active ride. Over the first five kilometres the estimate blends in the configured faster mileage. Estimated days use that range and the distance from the most recent day with completed rides. The trip details show estimated fuel used, fuel cost, and average mileage. The dashboard shows a refill warning while the estimated range is below the chosen threshold.
 
 ## Setup and privacy
 
@@ -50,21 +48,25 @@ Fuel use is estimated segment by segment from GPS distance and speed. In Tank se
 2. Allow precise location and switch on Android Location and Wi-Fi before starting a ride. If either switch is off, the app shows a themed prompt. The speedometer uses Android GPS speed.
 3. Grant Nearby devices if you want Bluetooth device names or compatible earbud controls.
 
-Ride history, GPS traces, and fuel settings are stored on the phone. The project has no sign-in, server, microphone permission, or voice controls. The app can load artwork from URLs supplied by media players.
+Ride history, GPS traces, and fuel settings are stored on the phone. Opening trip details can request map imagery from Google and send the two endpoints to Android’s geocoder to resolve street addresses. Coordinates are displayed when an address is unavailable. The app can also load artwork from URLs supplied by media players.
 
-## Navigation
+## Animated controls
 
-The **Navigation** tab shows **Coming soon**. Turn-by-turn directions are planned.
+Ride Assistant uses bundled UseAnimations icons for media, route, and dashboard controls. The controls respect Android's system animation setting. [Icon sources and animation triggers](docs/animated-icons.md)
 
 ## Build from source
 
 Open the repository in Android Studio with JDK 17 and Android SDK Platform 35, then run the `app` configuration. The minimum device version is Android 8.0 (API 26).
 
+To enable street maps, enable **Maps SDK for Android** in your Google Cloud project. Restrict its API key to that SDK and the Android app `com.example.rideassistant` with the SHA-1 fingerprint of the certificate used to sign the build. Set `RIDE_MAPS_API_KEY` in the build environment or your personal Gradle properties file, then rebuild. [Google Maps Android setup](https://developers.google.com/maps/documentation/android-sdk/config)
+
+The public release APK has no Maps key. Its ride history shows the saved GPS track with the **Track only** view. A private build with your own key adds Google street imagery.
+
 From the repository root, build a debug APK with Gradle 8.9:
 
 ```shell
-./gradlew :app:assembleDebug
+./gradlew :app:assembleDebug -Pandroid.useAndroidX=true
 ```
 
-On Windows, run `gradlew.bat :app:assembleDebug`. The APK is written to `app/build/outputs/apk/debug/app-debug.apk`. The `tests/` directory contains standalone calculation and motion checks plus an Android dashboard instrumentation probe.
+On Windows, run `gradlew.bat :app:assembleDebug -Pandroid.useAndroidX=true`. The APK is written to `app/build/outputs/apk/debug/app-debug.apk`. The `tests/` directory contains standalone calculation and motion checks plus an Android dashboard instrumentation probe.
 

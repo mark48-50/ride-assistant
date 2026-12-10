@@ -1,6 +1,6 @@
 package com.example.rideassistant;
 
-/** Moves promptly toward a measured speed and comes to rest without overshooting. */
+/** Retargets each GPS fix from the current needle position without overshooting. */
 final class DialMotion {
     private long startedAt;
     private long durationMs;
@@ -18,16 +18,29 @@ final class DialMotion {
     }
 
     void retarget(float speed, long now, float displayed, long fixIntervalMs) {
+        retarget(speed, now, displayed, fixIntervalMs, 0);
+    }
+
+    void retarget(float speed, long now, float displayed, long fixIntervalMs, float brakingStrength) {
         if (Float.compare(speed, target) == 0) return;
         double momentum = velocityAt(now);
         from = displayed;
         target = speed;
         startedAt = now;
         float delta = target - from;
-        durationMs = delta == 0 ? 0 : Math.max(110, Math.min(330, fixIntervalMs * 34 / 100));
+        // Keep motion alive across the next fix. Traffic gets a quicker initial
+        // response; cruising gets a longer, calmer sweep. Blend the two ranges.
+        double cruise = Math.max(0, Math.min(1, (speed - 40) / 15.0));
+        long trafficDuration = Math.max(1500, Math.min(2100, fixIntervalMs * 170 / 100));
+        durationMs = delta == 0 ? 0 : trafficDuration + Math.round(450 * cruise);
+        double brake = delta < 0 ? brakingStrength : 0;
+        long brakeDuration = Math.max(850, Math.min(1850, fixIntervalMs + 100));
+        durationMs -= Math.round((durationMs - brakeDuration) * brake);
         double slope = momentum * durationMs;
-        entrySlope = slope * delta > 0
-                ? Math.copySign(Math.min(Math.abs(slope), 2 * Math.abs(delta)), delta) : 0.65 * delta;
+        double defaultSlope = 2.2 - 1.1 * cruise;
+        // Start steeper for a real speed drop, then ease into the new reading.
+        double carry = slope * delta > 0 ? Math.min(Math.abs(slope / delta), 2.5) : defaultSlope;
+        entrySlope = (carry + (2.7 - carry) * brake) * delta;
     }
 
     boolean hasPending(long now) {
