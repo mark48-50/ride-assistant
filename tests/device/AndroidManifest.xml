@@ -3,4 +3,6 @@
     <application android:label="Ride Assistant UI test" />
     <instrumentation android:name=".DashboardProbe"
         android:targetPackage="com.example.rideassistant" />
+    <instrumentation android:name=".InterfaceMotionProbe"
+        android:targetPackage="com.example.rideassistant" />
 </manifest>

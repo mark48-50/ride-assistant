@@ -14,7 +14,8 @@ final class RideHistory {
         SharedPreferences.Editor saved = prefs.edit().remove("ride_started")
                 .remove("ride_moving_since").remove("ride_moving_wall").remove("live_fix")
                 .remove("live_speed").remove("buds_manual_override").remove("buds_switch_at")
-                .remove("buds_next_mode").remove("dial_expanded");
+                .remove("buds_next_mode").remove("dial_expanded")
+                .remove(DialRange.KEY).remove(RideAudio.RESUME_UNTIL);
         long movement = prefs.getLong("ride_moving_since", -1);
         long fix = prefs.getLong("live_fix", -1);
         long elapsedNow = android.os.SystemClock.elapsedRealtime();
@@ -46,7 +47,10 @@ final class RideHistory {
             JSONObject ride = new JSONObject().put("start", start).put("end", end)
                     .put("duration", duration).put("distance", distance)
                     .put("average", average).put("top", top).put("route", route);
-            if (fuelLitres >= 0) ride.put("fuel_l", fuelLitres).put("fuel_cost", fuelLitres * fuelPrice);
+            if (fuelLitres >= 0) {
+                ride.put("fuel_l", fuelLitres).put("fuel_cost", fuelLitres * fuelPrice);
+                if (prefs.contains("live_fuel_model")) ride.put("fuel_model", prefs.getInt("live_fuel_model", 0));
+            }
             rides.put(ride);
             editor.putString(KEY, rides.toString());
         } catch (JSONException error) {

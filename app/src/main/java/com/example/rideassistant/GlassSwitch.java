@@ -44,7 +44,7 @@ final class GlassSwitch extends Button {
         float initialStretch = stretch;
         transition = ValueAnimator.ofFloat(0, 1);
         transition.setInterpolator(new LinearInterpolator());
-        transition.setDuration(520);
+        transition.setDuration(230);
         transition.addUpdateListener(frame -> {
             float time = frame.getAnimatedFraction();
             position = start + distance * GlassMotion.settle(time);

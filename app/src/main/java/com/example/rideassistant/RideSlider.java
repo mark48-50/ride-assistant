@@ -89,7 +89,7 @@ final class RideSlider extends Button {
         }
         spring = ValueAnimator.ofFloat(0, 1);
         spring.setInterpolator(new LinearInterpolator());
-        spring.setDuration(520);
+        spring.setDuration(270);
         spring.addUpdateListener(frame -> {
             progress = start + (target - start) * GlassMotion.settle(frame.getAnimatedFraction());
             invalidate();
@@ -107,14 +107,15 @@ final class RideSlider extends Button {
         float travel = riding ? 1 - clamp(progress) : clamp(progress);
         float puck = 21 + (float) Math.sin(Math.PI * clamp(progress)) * 5.8f;
         Paint paint = glass.paint;
-        int light = riding ? 0xffc87167 : 0xff62c6a9;
-        int dark = riding ? 0xff6d342e : 0xff125645;
-        int accent = riding ? 0xffffa99d : 0xffa1ffe1;
+        boolean ending = riding && travel > .55f;
+        int light = ending ? 0xffc87167 : 0xff31ead2;
+        int dark = ending ? 0xff6d342e : 0xff15715d;
+        int accent = ending ? 0xffffa99d : 0xffa1ffe1;
         canvas.save();
         canvas.scale(density, density);
         glass.drawTrack(canvas, width, y - 24, y + 24);
         glass.pill(canvas, 3.5f, y - 22.5f, width - 3.5f, y + 22.5f,
-                riding ? 0xff522d32 : 0xff153f39, riding ? 0xff281c23 : 0xff152725);
+                ending ? 0xff522d32 : 0xff153f39, ending ? 0xff281c23 : 0xff152725);
         canvas.save();
         if (riding) canvas.clipRect(x - 4, y - 24, width, y + 24);
         else canvas.clipRect(0, y - 24, x + 4, y + 24);
@@ -128,11 +129,13 @@ final class RideSlider extends Button {
         paint.setColor(0xffe3f9f4);
         paint.setAlpha(Math.round(255 * (1 - travel)));
         canvas.drawText(getText().toString(), width / 2, y - (paint.ascent() + paint.descent()) / 2, paint);
-        if (glass.drawWake(canvas, x, y, puck, puck, accent)) postInvalidateOnAnimation();
+        if (ValueAnimator.areAnimatorsEnabled() && glass.drawWake(canvas, x, y, puck, puck, accent)) {
+            postInvalidateOnAnimation();
+        }
         glass.pill(canvas, x - puck, y - puck, x + puck, y + puck, accent, dark);
         glass.pill(canvas, x - puck + 1.5f, y - puck + 1.5f,
                 x + puck - 1.5f, y + puck - 1.5f, light, dark);
-        paint.setColor(0xfff1fff9);
+        paint.setColor(ending ? 0xfff1fff9 : 0xff09241f);
         paint.setStrokeWidth(2.5f);
         paint.setStrokeCap(Paint.Cap.ROUND);
         float direction = riding ? -1 : 1;

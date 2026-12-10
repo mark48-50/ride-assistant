@@ -9,18 +9,25 @@ import android.window.OnBackInvokedDispatcher;
 
 public class MainActivity extends Activity {
   private static final int OPEN_AUDIO = 8;
-  private static final int BACK = 0xff101316, PANEL = 0xff151b20, MINT = 0xff30f2e4,
-      INK = 0xfff3f6fc, MUTED = 0xffadb9c9, LINE = 0xff354249;
+  private static final int BACK = 0xff0b1515, PANEL = 0xff112022, MINT = 0xff31ead2,
+      INK = 0xfff3f7f5, MUTED = 0xffadbdba, LINE = 0xff335454;
   private TextView topValue, distanceValue, averageValue, durationValue, savedStatus;
   private SpeedGauge gauge;
   private RideSlider rideButton;
-  private GlassSwitch dialScaleButton;
+  private AnimatedIcon dialScaleButton, rideIcon, rideDataIcon, clockIcon, durationIcon, earbudsIcon, liveStartIcon;
+  private TextView rangeLabel, dataSummaryTitle;
+  private String seenEarbuds = "";
+  private long durationMinute = -1;
+  private int lastIconSpeed = -1, historyCount = -1;
+  private boolean liveMarkerActive;
+  private final java.util.HashSet<Long> newHistoryRows = new java.util.HashSet<>();
   private android.app.Dialog tripDialog;
   private GlassSwitch autoButton;
   private BudsModeSelector modes;
   private NowPlayingCard nowPlaying;
   private RideSetup setup;
   private ThemedSheet accuracyWarning;
+  private ThemedSheet lowFuelWarning;
   private FuelPanel fuelPanel;
   private Button budsPermission;
   private boolean riding;
@@ -35,7 +42,37 @@ public class MainActivity extends Activity {
   private String renderedHistory;
   private String historyBeforeEnd;
   private boolean showFinishedRide;
+  private ScrollView dashboardScroll;
+  private TextView dashboardClock;
+  private boolean dialFocusActive, dashboardTouched;
   private ViewAnimator pages;
+  private final Runnable returnToDial = () -> {
+    if (dialFocusActive && !dashboardTouched && hasWindowFocus()
+        && pages.getDisplayedChild() == 0 && dashboardScroll.getScrollY() > 0) {
+      dashboardScroll.smoothScrollTo(0, 0);
+    }
+  };
+
+  private void scheduleDialFocus(long delay) {
+    summaryHandler.removeCallbacks(returnToDial);
+    if (dialFocusActive && !dashboardTouched && pages.getDisplayedChild() == 0
+        && dashboardScroll.getScrollY() > 0) {
+      summaryHandler.postDelayed(returnToDial, delay);
+    }
+  }
+
+  @Override public boolean dispatchTouchEvent(android.view.MotionEvent event) {
+    if (dashboardScroll != null && pages != null && pages.getDisplayedChild() == 0) {
+      summaryHandler.removeCallbacks(returnToDial);
+      int action = event.getActionMasked();
+      if (action == android.view.MotionEvent.ACTION_DOWN) dashboardTouched = true;
+      if (action == android.view.MotionEvent.ACTION_UP || action == android.view.MotionEvent.ACTION_CANCEL) {
+        dashboardTouched = false;
+        scheduleDialFocus(3000);
+      }
+    }
+    return super.dispatchTouchEvent(event);
+  }
   private RadioButton rideTab;
   private OnBackInvokedCallback navigationBack;
 
@@ -171,14 +208,31 @@ public class MainActivity extends Activity {
       long fix = stats.getLong("live_fix", -1);
       boolean fresh = riding && fix >= started && now - fix <= 3000;
       boolean hasReading = riding && fix >= started;
-      gauge.setSpeed(hasReading ? stats.getFloat("live_speed", 0) : 0, hasReading ? fix : -1);
-      boolean adaptive = stats.getBoolean("adaptive_dial", false);
-      gauge.setExpanded(!adaptive || (riding && stats.getBoolean("dial_expanded", false)));
-      gauge.setFuel(stats.getFloat(FuelTracking.REMAINING, -1),
-          stats.getFloat(FuelTracking.CAPACITY, 0),
-          stats.getFloat(FuelTracking.REMINDER, FuelEstimate.DEFAULT_REMINDER_KM),
-          FuelTracking.fast(stats));
-      if (dialScaleButton.isSelected() != adaptive) dialScaleButton.setSwitchOn(adaptive, true);
+      float liveSpeed = hasReading ? stats.getFloat("live_speed", 0) : 0;
+      gauge.setSpeed(liveSpeed, hasReading ? fix : -1);
+      int shownSpeed = Math.round(liveSpeed);
+      if (lastIconSpeed >= 0 && hasReading && shownSpeed != lastIconSpeed && pages.getDisplayedChild() == 0) {
+        rideIcon.cue();
+      }
+      lastIconSpeed = shownSpeed;
+      boolean focus = fresh && liveSpeed > 2;
+      if (focus != dialFocusActive) {
+        dialFocusActive = focus;
+        scheduleDialFocus(0);
+      }
+      boolean adaptive = stats.getBoolean("adaptive_dial", true);
+      gauge.setRange(currentDialRange(stats, adaptive));
+      if (dialScaleButton.isSelected() != adaptive) showDialMode(adaptive, true);
+      String clock = android.text.format.DateFormat.format(
+          android.text.format.DateFormat.is24HourFormat(MainActivity.this) ? "HH:mm" : "h:mm a",
+          System.currentTimeMillis() + 10 * 60_000L).toString();
+      if (!android.text.TextUtils.equals(dashboardClock.getText(), clock)) {
+        if (dashboardClock.length() > 0) clockIcon.cue();
+        dashboardClock.setText(clock);
+      }
+      boolean earbudsPresent = T200Controller.hasHeadphoneOutput(MainActivity.this);
+      nowPlaying.setMusicEnabled(earbudsPresent);
+      nowPlaying.setResumeCountdown(riding ? stats.getLong(RideAudio.RESUME_UNTIL, 0) - now : 0);
       rideButton.setRiding(riding);
       String prefix = riding ? "live_" : "last_";
       boolean showStats = riding || showFinishedRide;
@@ -186,21 +240,32 @@ public class MainActivity extends Activity {
       boolean waitingToMove = riding && movingSince < started;
       String rideStatus = riding && !fresh ? hasReading ? "GPS signal lost" : "Waiting for GPS"
           : waitingToMove ? "Waiting to move" : showFinishedRide && !riding ? "Last ride" : "";
-      savedStatus.setText(rideStatus);
+      setTextIfChanged(savedStatus, rideStatus);
       savedStatus.setVisibility(rideStatus.isEmpty() ? android.view.View.INVISIBLE : android.view.View.VISIBLE);
-      topValue.setText(formatMetric(showStats ? stats.getFloat(prefix + "top", 0) : 0, "%.1f km/h"));
-      averageValue.setText(formatMetric(showStats ? stats.getFloat(prefix + "average", 0) : 0, "%.1f km/h"));
-      distanceValue.setText(formatMetric(showStats ? stats.getFloat(prefix + "distance", 0) : 0, "%.2f km"));
+      setTextIfChanged(topValue, formatMetric(showStats ? stats.getFloat(prefix + "top", 0) : 0, "%.1f km/h"));
+      setTextIfChanged(averageValue, formatMetric(showStats ? stats.getFloat(prefix + "average", 0) : 0, "%.1f km/h"));
+      setTextIfChanged(distanceValue, formatMetric(showStats ? stats.getFloat(prefix + "distance", 0) : 0, "%.2f km"));
       long duration = riding ? waitingToMove ? 0 : now - movingSince
           : showFinishedRide ? stats.getLong("last_duration", 0) : 0;
-      durationValue.setText(formatDuration(duration));
+      setTextIfChanged(durationValue, formatDuration(duration));
+      if (durationMinute >= 0 && riding && duration / 60000 != durationMinute) durationIcon.cue();
+      durationMinute = duration / 60000;
+      setTextIfChanged(dataSummaryTitle, !riding && showFinishedRide ? "Last ride" : "Current ride");
+      liveStartIcon.setIconColor(riding ? MINT : MUTED);
+      if (riding && !liveMarkerActive) liveStartIcon.cue();
+      liveMarkerActive = riding;
       int confirmed = stats.getInt("buds_mode", 0);
-      boolean connected = T200Controller.isConnected(MainActivity.this);
+      boolean connected = earbudsPresent && T200Controller.isConnected(MainActivity.this);
       updateModeButtons(connected ? confirmed : 0);
       boolean manual = stats.getBoolean("buds_manual_override", false);
       showAutoState(connected && !manual);
-      updateBudsAvailability(connected);
-      String device = T200Controller.connectedAudioName(MainActivity.this);
+      updateBudsAvailability(connected, earbudsPresent);
+      String device = earbudsPresent ? T200Controller.connectedAudioName(MainActivity.this) : "";
+      if (!device.equals(seenEarbuds)) {
+        earbudsIcon.setIconColor(earbudsPresent ? MINT : MUTED);
+        earbudsIcon.cue();
+        seenEarbuds = device;
+      }
       String mode = device.isEmpty() ? "No earbuds connected"
           : connected ? device : device + " · Noise modes unavailable";
       long remaining = stats.getLong("buds_switch_at", 0) - now;
@@ -223,10 +288,12 @@ public class MainActivity extends Activity {
     }
   };
 
-  private void updateBudsAvailability(boolean connected) {
+  private void updateBudsAvailability(boolean connected, boolean earbudsPresent) {
     boolean needsPermission = android.os.Build.VERSION.SDK_INT >= 31 &&
         checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED;
-    budsPermission.setVisibility(needsPermission ? android.view.View.VISIBLE : android.view.View.GONE);
+    budsPermission.setVisibility(needsPermission && earbudsPresent
+        ? android.view.View.VISIBLE : android.view.View.GONE);
+    mediaVolume.setAlpha(earbudsPresent ? 1f : 0.45f);
     modes.setAlpha(connected ? 1 : 0.35f);
     for (int i = 0; i < modeButtons.size(); i++) modeButtons.valueAt(i).setEnabled(connected);
     setBudsEnabled(autoButton, connected);
@@ -314,37 +381,65 @@ public class MainActivity extends Activity {
     historyList.removeAllViews();
     try {
       org.json.JSONArray rides = new org.json.JSONArray(data);
-      java.text.DateFormat date = java.text.DateFormat.getDateTimeInstance(
-          java.text.DateFormat.SHORT, java.text.DateFormat.SHORT);
+      java.text.DateFormat date = new java.text.SimpleDateFormat("d MMM\nyyyy", java.util.Locale.getDefault());
       if (rides.length() == 0) historyList.addView(label("No rides yet", 14, MUTED, false));
       for (int i = rides.length() - 1; i >= 0; i--) {
         org.json.JSONObject ride = rides.getJSONObject(i);
         int number = i + 1;
         LinearLayout row = new LinearLayout(this);
         row.setGravity(android.view.Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(12), dp(6), dp(6), dp(6));
-        row.setBackground(surface(PANEL, LINE));
+        row.setMinimumHeight(dp(65));
         LinearLayout.LayoutParams rowLayout = new LinearLayout.LayoutParams(-1, -2);
-        rowLayout.topMargin = dp(8);
         historyList.addView(row, rowLayout);
+        TextView day = label(date.format(new java.util.Date(ride.optLong("start"))), 12, MUTED, false);
+        row.addView(day, new LinearLayout.LayoutParams(dp(60), -2));
+        row.addView(new View(this) {
+          private final android.graphics.Paint paint = new android.graphics.Paint(3);
+          @Override protected void onDraw(android.graphics.Canvas canvas) {
+            float x = getWidth() / 2f, y = getHeight() / 2f;
+            paint.setColor(LINE);
+            paint.setStrokeWidth(dp(1));
+            canvas.drawLine(x, 0, x, getHeight(), paint);
+            paint.setColor(number == rides.length() ? MINT : MUTED);
+            canvas.drawCircle(x, y, dp(4), paint);
+          }
+        }, new LinearLayout.LayoutParams(dp(22), -1));
         LinearLayout summary = new LinearLayout(this);
         summary.setOrientation(LinearLayout.VERTICAL);
+        summary.setPadding(dp(5), 0, 0, 0);
         row.addView(summary, new LinearLayout.LayoutParams(0, -2, 1));
-        summary.addView(label("Ride " + number, 17, INK, true));
-        summary.addView(label(date.format(new java.util.Date(ride.optLong("start"))) + "  ·  "
-            + formatMetric((float) ride.optDouble("distance", 0), "%.2f km"), 13, MUTED, false));
-        ImageButton details = new ImageButton(this);
-        details.setImageResource(android.R.drawable.ic_menu_view);
-        details.setImageTintList(android.content.res.ColorStateList.valueOf(MINT));
-        details.setContentDescription("View ride " + number + " details");
-        details.setBackground(new android.graphics.drawable.RippleDrawable(
-            android.content.res.ColorStateList.valueOf(0x3359f5cf), surface(BACK, LINE), null));
+        summary.addView(label(rideTitle(number, ride), 15, INK, false));
+        summary.addView(label(formatMetric((float) ride.optDouble("distance", 0), "%.2f km"),
+            18, INK, true));
+        AnimatedIcon details = new AnimatedIcon(this, IconConfig.RIDE_DETAILS, INK);
+        details.setPadding(dp(11), dp(11), dp(11), dp(11));
         row.addView(details, new LinearLayout.LayoutParams(dp(48), dp(48)));
-        details.setOnClickListener(v -> showTripDetails(ride, number));
+        details.action("View ride " + number + " details", v -> showTripDetails(ride, number));
+        summary.setOnClickListener(v -> details.performClick());
+        long identity = ride.optLong("start", number);
+        row.setTag(identity);
+        if (historyCount >= 0 && i >= historyCount) newHistoryRows.add(identity);
       }
+      historyCount = rides.length();
+      if (pages.getDisplayedChild() == 1) animateNewRides();
     } catch (org.json.JSONException error) {
       historyList.addView(label("Ride history is unavailable.", 14, MUTED, false));
     }
+  }
+
+  private void animateNewRides() {
+    if (newHistoryRows.isEmpty()) return;
+    for (int i = 0; i < historyList.getChildCount(); i++) {
+      View row = historyList.getChildAt(i);
+      if (!newHistoryRows.remove(row.getTag())) continue;
+      if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
+        row.setAlpha(0f);
+        row.setTranslationY(dp(9));
+        row.animate().alpha(1f).translationY(0).setDuration(220)
+            .setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
+      }
+    }
+    newHistoryRows.clear();
   }
 
   private void openLatestTrip(String history) {
@@ -370,77 +465,225 @@ public class MainActivity extends Activity {
     content.setPadding(dp(16), dp(20), dp(16), dp(20));
     scroll.addView(content);
     dialog.setContentView(scroll);
-    Button back = control(content, "Back to dashboard", false, false);
-    back.setOnClickListener(v -> dialog.dismiss());
-    TextView title = label("Ride " + trip, 31, INK, true);
-    title.setPadding(0, dp(20), 0, dp(3));
-    content.addView(title);
-    java.text.DateFormat date = java.text.DateFormat.getDateInstance(java.text.DateFormat.LONG);
-    content.addView(label(date.format(new java.util.Date(ride.optLong("start"))), 15, MUTED, false));
-    LinearLayout first = new LinearLayout(this);
-    content.addView(first);
-    statTile(first, "Distance").setText(formatMetric((float) ride.optDouble("distance", 0), "%.2f km"));
-    statTile(first, "Duration").setText(formatDuration(ride.optLong("duration")));
-    LinearLayout second = new LinearLayout(this);
-    content.addView(second);
-    statTile(second, "Average speed").setText(formatMetric((float) ride.optDouble("average", 0), "%.1f km/h"));
-    statTile(second, "Top speed").setText(formatMetric((float) ride.optDouble("top", 0), "%.1f km/h"));
-    LinearLayout.LayoutParams fuelLayout = new LinearLayout.LayoutParams(-1, -2);
-    fuelLayout.topMargin = dp(12);
-    content.addView(FuelPanel.tripSummary(this, ride), fuelLayout);
-    TextView endpoints = label("Trip endpoints", 22, INK, true);
-    endpoints.setPadding(0, dp(20), 0, dp(8));
-    content.addView(endpoints);
-    addEndpoint(content, "Start", ride.optLong("start"), points != null ? points.optJSONArray(0) : null);
-    addEndpoint(content, "End", ride.optLong("end"),
-        points != null ? points.optJSONArray(points.length() - 1) : null);
-    TextView routeTitle = label("GPS route", 22, INK, true);
-    routeTitle.setPadding(0, dp(20), 0, dp(8));
-    content.addView(routeTitle);
-    try {
-      if (points == null || points.length() < 2) {
-        content.addView(label("Too few saved GPS points to draw a route.", 15, MUTED, false));
-      } else {
-        RideRouteView route = new RideRouteView(this, points, ride.optDouble("average", 0));
-        content.addView(route, new LinearLayout.LayoutParams(-1, dp(260)));
-        TextView legend = label("Mint: start  ·  Coral: end\nAmber line: below ride average ("
-            + formatDuration(route.belowAverageMillis()) + ")", 14, MUTED, false);
-        legend.setPadding(0, dp(8), 0, 0);
-        content.addView(legend);
-      }
-    } catch (org.json.JSONException error) {
-      content.addView(label("The saved GPS route could not be read.", 15, MUTED, false));
+    LinearLayout heading = new LinearLayout(this);
+    heading.setGravity(Gravity.CENTER_VERTICAL);
+    AnimatedIcon back = new AnimatedIcon(this, IconConfig.BACK, INK);
+    back.setTag("ride_trip_back");
+    back.setPadding(dp(9), dp(9), dp(9), dp(9));
+    back.action("Back", v -> dialog.dismiss());
+    back.setOnHoverListener((v, event) -> {
+      if (event.getActionMasked() == android.view.MotionEvent.ACTION_HOVER_ENTER) back.cue();
+      return false;
+    });
+    back.setOnTouchListener((v, event) -> {
+      if (event.getActionMasked() == android.view.MotionEvent.ACTION_DOWN) back.cue();
+      return false;
+    });
+    heading.addView(back, new LinearLayout.LayoutParams(dp(48), dp(48)));
+    heading.addView(label("Ride " + trip, 26, INK, true));
+    content.addView(heading);
+    java.text.DateFormat date = java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM);
+    content.addView(label(date.format(new java.util.Date(ride.optLong("start"))), 15, INK, false));
+    LinearLayout firstMetrics = new LinearLayout(this);
+    compactMetric(firstMetrics, "Distance", formatMetric((float) ride.optDouble("distance", 0), "%.2f km"));
+    compactMetric(firstMetrics, "Duration", formatDuration(ride.optLong("duration")));
+    content.addView(firstMetrics);
+    LinearLayout secondMetrics = new LinearLayout(this);
+    compactMetric(secondMetrics, "Average", formatMetric((float) ride.optDouble("average", 0), "%.1f km/h"));
+    compactMetric(secondMetrics, "Top", formatMetric((float) ride.optDouble("top", 0), "%.1f km/h"));
+    content.addView(secondMetrics);
+    divider(content, 9);
+
+    LinearLayout routeHeading = new LinearLayout(this);
+    routeHeading.setGravity(Gravity.CENTER_VERTICAL);
+    AnimatedIcon gpsIcon = new AnimatedIcon(this, IconConfig.GPS, MINT);
+    routeHeading.addView(gpsIcon, new LinearLayout.LayoutParams(dp(23), dp(25)));
+    TextView routeTitle = label("GPS route", 18, INK, true);
+    routeTitle.setPadding(dp(6), 0, 0, 0);
+    routeHeading.addView(routeTitle, new LinearLayout.LayoutParams(0, -2, 1));
+    TextView legend = label("Below average", 12, 0xffffbf59, false);
+    legend.setVisibility(View.INVISIBLE);
+    routeHeading.addView(legend);
+    content.addView(routeHeading, new LinearLayout.LayoutParams(-1, dp(44)));
+    android.widget.Button mapSwitch = new android.widget.Button(this,
+        null, android.R.attr.borderlessButtonStyle);
+    mapSwitch.setTextColor(MINT);
+    mapSwitch.setAllCaps(false);
+    mapSwitch.setVisibility(View.GONE);
+    routeHeading.addView(mapSwitch);
+    FrameLayout map = new FrameLayout(this);
+    map.setBackground(surface(PANEL, LINE));
+    map.setClipToOutline(true);
+    int mapHeight = Math.max(dp(280), Math.round(getResources().getDisplayMetrics().heightPixels * .43f));
+    content.addView(map, new LinearLayout.LayoutParams(-1, mapHeight));
+    TextView wait = label("", 14, MUTED, false);
+    wait.setGravity(Gravity.CENTER);
+    wait.setPadding(dp(12), 0, dp(12), 0);
+    map.addView(wait, new FrameLayout.LayoutParams(-1, -1));
+    TextView places = label("", 14, MUTED, false);
+    places.setVisibility(View.GONE);
+    if (points == null || points.length() < 2) {
+      wait.setText("Too few saved GPS points to draw a route.");
+    } else {
+      Runnable loading = () -> {
+        if (tripDialog != dialog || wait.getParent() != map) return;
+        gpsIcon.setBusy(true);
+        wait.setText("Loading route…");
+      };
+      summaryHandler.postDelayed(loading, 300);
+      double average = ride.optDouble("average", 0);
+      new Thread(() -> {
+        RideRouteView.Prepared prepared = null;
+        try {
+          prepared = new RideRouteView.Prepared(points);
+        } catch (org.json.JSONException invalid) {
+          android.util.Log.w("RideAssistant", "Could not read saved route", invalid);
+        }
+        RideRouteView.Prepared result = prepared;
+        summaryHandler.post(() -> {
+          summaryHandler.removeCallbacks(loading);
+          gpsIcon.setBusy(false);
+          if (tripDialog != dialog) return;
+          if (result == null) {
+            wait.setText("The saved GPS route could not be read.");
+            return;
+          }
+          map.removeView(wait);
+          RideRouteView route = new RideRouteView(this, result, average);
+          map.addView(route, new FrameLayout.LayoutParams(-1, -1));
+          if (TripStreetMap.available(this)) {
+            TripStreetMap streets = new TripStreetMap(this, result, average);
+            map.addView(streets, new FrameLayout.LayoutParams(-1, -1));
+            dialog.setOnDismissListener(unused -> {
+              streets.onPause();
+              streets.onDestroy();
+              tripDialog = null;
+            });
+            mapSwitch.setText("Track only");
+            mapSwitch.setVisibility(View.VISIBLE);
+            mapSwitch.setOnClickListener(v -> {
+              boolean showing = streets.getVisibility() == View.VISIBLE;
+              streets.setVisibility(showing ? View.GONE : View.VISIBLE);
+              mapSwitch.setText(showing ? "Street map" : "Track only");
+            });
+          }
+          legend.setVisibility(View.VISIBLE);
+          legend.setContentDescription("Amber means below average for " + formatDuration(route.belowAverageMillis()));
+        });
+        if (result != null) {
+          int last = result.times.length - 1;
+          String from = endpointAddress(result, 0);
+          String to = result.lat[0] == result.lat[last] && result.lon[0] == result.lon[last]
+              ? from : endpointAddress(result, last);
+          summaryHandler.post(() -> {
+            if (tripDialog != dialog) return;
+            places.setText("From  " + from + "\nTo       " + to);
+            places.setVisibility(View.VISIBLE);
+          });
+        }
+      }, "ride-route-loader").start();
     }
+    LinearLayout endpoints = new LinearLayout(this);
+    endpoints.setPadding(0, dp(10), 0, 0);
+    endpoint(endpoints, "Start", ride.optLong("start"), IconConfig.ROUTE_START, MINT, true);
+    endpoint(endpoints, "End", ride.optLong("end"), IconConfig.ROUTE_END, AnimatedIcon.RED, true);
+    content.addView(endpoints);
+    content.addView(places);
+    divider(content, 9);
+    content.addView(FuelPanel.tripSummary(this, ride));
     dialog.show();
     dialog.getWindow().setLayout(-1, -1);
+    dialog.getWindow().setNavigationBarColor(BACK);
     hideStatusBar(dialog.getWindow());
   }
 
-  private void addEndpoint(LinearLayout content, String name, long time, org.json.JSONArray point) {
-    java.text.DateFormat date = java.text.DateFormat.getDateTimeInstance(
-        java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT);
-    TextView heading = label(name + "  ·  " + date.format(new java.util.Date(time)), 15, INK, true);
-    content.addView(heading);
-    String coordinates = point == null ? "GPS coordinates unavailable"
-        : String.format(java.util.Locale.ROOT, "%.5f, %.5f",
-            point.optInt(1) / 100000.0, point.optInt(2) / 100000.0);
-    TextView coordinate = label(coordinates, 14, MUTED, false);
-    coordinate.setPadding(0, dp(3), 0, dp(9));
-    content.addView(coordinate);
+  @SuppressWarnings("deprecation")
+  private String endpointAddress(RideRouteView.Prepared track, int index) {
+    double lat = track.lat[index] / 100000d;
+    double lon = track.lon[index] / 100000d;
+    if (android.location.Geocoder.isPresent()) {
+      try {
+        java.util.List<android.location.Address> addresses =
+            new android.location.Geocoder(getApplicationContext()).getFromLocation(lat, lon, 1);
+        if (addresses != null && !addresses.isEmpty()) {
+          String line = addresses.get(0).getAddressLine(0);
+          if (line != null && !line.trim().isEmpty()) return line;
+        }
+      } catch (java.io.IOException | IllegalArgumentException unavailable) {
+        // A saved coordinate is still useful when the geocoder is unavailable.
+      }
+    }
+    return String.format(java.util.Locale.US, "%.5f, %.5f", lat, lon);
+  }
+
+  private void compactMetric(LinearLayout row, String name, String reading) {
+    LinearLayout cell = new LinearLayout(this);
+    cell.setOrientation(LinearLayout.VERTICAL);
+    cell.setPadding(dp(4), 0, dp(4), 0);
+    row.addView(cell, new LinearLayout.LayoutParams(0, -2, 1));
+    LinearLayout nameRow = new LinearLayout(this);
+    if ("Duration".equals(name)) {
+      AnimatedIcon clock = new AnimatedIcon(this, IconConfig.CLOCK, MUTED);
+      nameRow.addView(clock, new LinearLayout.LayoutParams(dp(13), dp(16)));
+    }
+    nameRow.addView(label(name, 12, MUTED, false));
+    cell.addView(nameRow);
+    TextView value = label(reading, 17, INK, true);
+    value.setSingleLine();
+    value.setFontFeatureSettings("tnum");
+    value.setAutoSizeTextTypeUniformWithConfiguration(11, 17, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
+    cell.addView(value, new LinearLayout.LayoutParams(-1, dp(31)));
+  }
+
+  private void endpoint(LinearLayout row, String label, long time, IconConfig type, int color, boolean titled) {
+    LinearLayout item = new LinearLayout(this);
+    item.setGravity(Gravity.CENTER_VERTICAL);
+    row.addView(item, new LinearLayout.LayoutParams(0, -2, 1));
+    AnimatedIcon dot = new AnimatedIcon(this, type, color);
+    item.addView(dot, new LinearLayout.LayoutParams(dp(21), dp(26)));
+    LinearLayout text = new LinearLayout(this);
+    text.setOrientation(LinearLayout.VERTICAL);
+    text.setPadding(dp(5), 0, 0, 0);
+    if (titled) text.addView(label(label, 13, MUTED, false));
+    String stamp = android.text.format.DateFormat.format("h:mm a", time).toString();
+    TextView value = label(stamp, 16, INK, true);
+    value.setContentDescription(label + ", " + stamp);
+    text.addView(value);
+    item.addView(text);
   }
 
   private String formatMetric(float value, String format) {
     return String.format(java.util.Locale.getDefault(), format, value);
   }
 
+  private String rideTitle(int number, org.json.JSONObject ride) {
+    long start = ride.optLong("start");
+    return "Ride " + number + (start > 0 ? " · "
+        + android.text.format.DateFormat.format("h:mm a", start) : "");
+  }
+
+  private static int currentDialRange(android.content.SharedPreferences prefs, boolean adaptive) {
+    if (!adaptive) return DialRange.HIGH;
+    if (!prefs.contains("ride_started")) return DialRange.LOW;
+    return prefs.getInt(DialRange.KEY, DialRange.LOW);
+  }
+
   @Override protected void onStart() {
     super.onStart();
     android.content.SharedPreferences prefs = getSharedPreferences("ride_speed", MODE_PRIVATE);
-    if (FuelTracking.needsRefill(prefs)) {
-      int range = (int) Math.floor(FuelEstimate.remainingRange(
-          prefs.getFloat(FuelTracking.REMAINING, 0), FuelTracking.fast(prefs)));
-      android.widget.Toast.makeText(this, "Refill petrol soon · " + range + " km remaining",
-          android.widget.Toast.LENGTH_LONG).show();
+    FuelTracking.restoreLegacyRefill(prefs);
+    if (FuelTracking.needsRefill(prefs) &&
+        (lowFuelWarning == null || !lowFuelWarning.isShowing())) {
+      int range = (int) Math.floor(FuelTracking.remainingRange(prefs));
+      lowFuelWarning = new ThemedSheet(this, "Refill petrol soon");
+      lowFuelWarning.setAlertGlow();
+      lowFuelWarning.message(range + " km remaining");
+      lowFuelWarning.button("Log refill", true, () -> {
+        lowFuelWarning.dismiss();
+        fuelPanel.showRefill();
+      });
+      lowFuelWarning.button("Later", false, () -> lowFuelWarning.dismiss());
+      lowFuelWarning.show();
     }
   }
 
@@ -449,6 +692,7 @@ public class MainActivity extends Activity {
     requestHighRefreshRate(getWindow());
     android.content.SharedPreferences prefs = getSharedPreferences("ride_speed", MODE_PRIVATE);
     if (RideHistory.recoverInterruptedRide(prefs)) {
+      FuelTracking.restoreLegacyRefill(prefs);
       showFinishedRide = true;
       showMessage(status, "Recovered the last saved ride.");
     }
@@ -493,7 +737,8 @@ public class MainActivity extends Activity {
 
   @Override protected void onActivityResult(int request, int result, Intent data) {
     super.onActivityResult(request, result, data);
-    if (request != OPEN_AUDIO || result != RESULT_OK || data == null || data.getData() == null) return;
+    if (request != OPEN_AUDIO || result != RESULT_OK || data == null || data.getData() == null
+        || !T200Controller.hasHeadphoneOutput(this)) return;
     MusicPlayer.select(this, getPackageName());
     startForegroundService(new Intent(this, LocalPlaybackService.class).setAction(LocalPlaybackService.LOAD)
         .setData(data.getData()).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
@@ -515,6 +760,9 @@ public class MainActivity extends Activity {
     }
   }
   @Override protected void onPause() {
+    summaryHandler.removeCallbacks(returnToDial);
+    dialFocusActive = false;
+    dashboardTouched = false;
     getSharedPreferences("ride_speed", MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(gpsUpdates);
     summaryHandler.removeCallbacks(refreshSpeed);
     hideModePulse();
@@ -560,8 +808,8 @@ public class MainActivity extends Activity {
     showMessage(status, "");
     riding = true;
     rideButton.setRiding(true);
-    gauge.setExpanded(!getSharedPreferences("ride_speed", MODE_PRIVATE)
-        .getBoolean("adaptive_dial", false));
+    gauge.setRange(getSharedPreferences("ride_speed", MODE_PRIVATE).getBoolean("adaptive_dial", true)
+        ? DialRange.LOW : DialRange.HIGH);
     gauge.sweep();
     requestNotificationsIfNeeded(getSharedPreferences("ride_speed", MODE_PRIVATE));
   }
@@ -593,6 +841,9 @@ public class MainActivity extends Activity {
     pages = new ViewAnimator(this);
     screen.addView(pages, new LinearLayout.LayoutParams(-1, 0, 1));
     ScrollView scroll = new ScrollView(this);
+    dashboardScroll = scroll;
+    scroll.setOnScrollChangeListener((View.OnScrollChangeListener)
+        (view, x, y, oldX, oldY) -> scheduleDialFocus(3000));
     pages.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
     LinearLayout box = new LinearLayout(this);
     box.setOrientation(LinearLayout.VERTICAL);
@@ -612,48 +863,43 @@ public class MainActivity extends Activity {
     LinearLayout header = new LinearLayout(this);
     header.setGravity(android.view.Gravity.CENTER_VERTICAL);
     header.addView(label("Ride Assistant", 27, INK, true), new LinearLayout.LayoutParams(0, -2, 1));
-    dialScaleButton = new GlassSwitch(this, "Adaptive", "0–140", "Dial range");
-    header.addView(dialScaleButton, new LinearLayout.LayoutParams(dp(112), dp(48)));
-    dialScaleButton.setSwitchOn(ridePrefs.getBoolean("adaptive_dial", false), false);
-    dialScaleButton.setOnClickListener(v -> {
-      boolean adaptive = !ridePrefs.getBoolean("adaptive_dial", false);
+    LinearLayout rangeSwitch = new LinearLayout(this);
+    rangeSwitch.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
+    rangeLabel = label("Adaptive", 13, INK, false);
+    rangeSwitch.addView(rangeLabel);
+    dialScaleButton = new AnimatedIcon(this, IconConfig.ADAPTIVE, MINT);
+    dialScaleButton.setPadding(dp(3), dp(4), dp(3), dp(4));
+    rangeSwitch.addView(dialScaleButton, new LinearLayout.LayoutParams(dp(48), dp(48)));
+    header.addView(rangeSwitch);
+    dialScaleButton.action("Dial range", v -> {
+      boolean adaptive = !ridePrefs.getBoolean("adaptive_dial", true);
       ridePrefs.edit().putBoolean("adaptive_dial", adaptive).apply();
-      dialScaleButton.setSwitchOn(adaptive, true);
-      gauge.setExpanded(!adaptive || (riding && ridePrefs.getBoolean("dial_expanded", false)));
+      showDialMode(adaptive, true);
+      gauge.setRange(currentDialRange(ridePrefs, adaptive));
     });
+    rangeLabel.setOnClickListener(v -> dialScaleButton.performClick());
+    showDialMode(ridePrefs.getBoolean("adaptive_dial", true), false);
     box.addView(header);
-    gauge = new SpeedGauge(this, !ridePrefs.getBoolean("adaptive_dial", false)
-        || (ridePrefs.contains("ride_started") && ridePrefs.getBoolean("dial_expanded", false)));
-    box.addView(gauge, new LinearLayout.LayoutParams(-1, dp(252)));
-    TextClock clock = new TextClock(this);
-    clock.setFormat12Hour("h:mm a");
-    clock.setFormat24Hour("HH:mm");
-    clock.setTextSize(17);
-    clock.setTextColor(INK);
-    clock.setGravity(android.view.Gravity.CENTER);
-    clock.setTypeface(android.graphics.Typeface.MONOSPACE);
+
+    gauge = new SpeedGauge(this, currentDialRange(ridePrefs, ridePrefs.getBoolean("adaptive_dial", true)));
+    box.addView(gauge, new LinearLayout.LayoutParams(-1, dp(226)));
     LinearLayout clockRow = new LinearLayout(this);
-    clockRow.setGravity(android.view.Gravity.CENTER_VERTICAL);
-    clockRow.addView(new android.view.View(this), new LinearLayout.LayoutParams(0, 1, 1));
-    clockRow.addView(clock, new LinearLayout.LayoutParams(-2, -2));
-    savedStatus = label("", 12, MUTED, false);
-    savedStatus.setLines(2);
-    savedStatus.setGravity(android.view.Gravity.END | android.view.Gravity.CENTER_VERTICAL);
-    savedStatus.setPadding(dp(4), 0, 0, 0);
+    clockRow.setGravity(Gravity.CENTER_VERTICAL);
+    clockIcon = new AnimatedIcon(this, IconConfig.CLOCK, INK);
+    clockRow.addView(clockIcon, new LinearLayout.LayoutParams(dp(20), dp(26)));
+    dashboardClock = label("", 16, INK, true);
+    dashboardClock.setPadding(dp(4), 0, 0, 0);
+    clockRow.addView(dashboardClock);
+    savedStatus = label("", 11, MUTED, false);
+    savedStatus.setMaxLines(2);
+    savedStatus.setPadding(dp(6), 0, 0, 0);
+    savedStatus.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
     clockRow.addView(savedStatus, new LinearLayout.LayoutParams(0, -2, 1));
-    box.addView(clockRow);
+    box.addView(clockRow, new LinearLayout.LayoutParams(-1, dp(34)));
     fuelPanel = new FuelPanel(this, ridePrefs, this::refillSaved);
     LinearLayout.LayoutParams fuelLayout = new LinearLayout.LayoutParams(-1, -2);
-    fuelLayout.topMargin = dp(3);
+    fuelLayout.topMargin = dp(8);
     box.addView(fuelPanel, fuelLayout);
-    LinearLayout first = new LinearLayout(this);
-    box.addView(first);
-    durationValue = statTile(first, "Duration");
-    distanceValue = statTile(first, "Distance");
-    LinearLayout second = new LinearLayout(this);
-    box.addView(second);
-    averageValue = statTile(second, "Average speed");
-    topValue = statTile(second, "Top speed");
     rideButton = new RideSlider(this);
     LinearLayout.LayoutParams rideLayout = new LinearLayout.LayoutParams(-1, dp(64));
     rideLayout.topMargin = dp(10);
@@ -670,107 +916,164 @@ public class MainActivity extends Activity {
       }
     });
     nowPlaying = new NowPlayingCard(this, this::openLocalAudio);
+    boolean earbudsPresent = T200Controller.hasHeadphoneOutput(this);
+    nowPlaying.setMusicEnabled(earbudsPresent);
     LinearLayout.LayoutParams musicLayout = new LinearLayout.LayoutParams(-1, -2);
     musicLayout.topMargin = dp(14);
     box.addView(nowPlaying, musicLayout);
-    TextView controls = label("Earbud controls", 22, INK, true);
-    controls.setPadding(0, dp(18), 0, 0);
-    box.addView(controls);
-    budsState = label("", 14, MUTED, false);
-    box.addView(budsState);
-    mediaVolume = label("Media volume: 0%", 14, MUTED, false);
-    box.addView(mediaVolume);
-    modePulse = label("", 14, MINT, true);
-    modePulse.setVisibility(android.view.View.GONE);
+    divider(box, 5);
+    LinearLayout budsHeader = new LinearLayout(this);
+    budsHeader.setGravity(Gravity.CENTER_VERTICAL);
+    box.addView(budsHeader);
+    earbudsIcon = new AnimatedIcon(this, IconConfig.EARBUDS, MUTED);
+    budsHeader.addView(earbudsIcon, new LinearLayout.LayoutParams(dp(26), dp(30)));
+    LinearLayout budsLabels = new LinearLayout(this);
+    budsLabels.setOrientation(LinearLayout.VERTICAL);
+    budsLabels.setPadding(dp(6), 0, 0, 0);
+    budsHeader.addView(budsLabels, new LinearLayout.LayoutParams(0, -2, 1));
+    budsState = label("", 15, INK, true);
+    budsLabels.addView(budsState);
+    mediaVolume = label("Media volume: 0%", 11, MUTED, false);
+    budsLabels.addView(mediaVolume);
+    autoButton = new GlassSwitch(this, "Auto on", "Auto off", "Earbud automation");
+    boolean budsConnected = earbudsPresent && T200Controller.isConnected(this);
+    autoButton.setSwitchOn(budsConnected && !ridePrefs.getBoolean("buds_manual_override", false), false);
+    budsHeader.addView(autoButton, new LinearLayout.LayoutParams(dp(98), dp(48)));
+    autoButton.setOnClickListener(v -> toggleAutomaticBuds());
+    modePulse = label("", 13, MINT, true);
+    modePulse.setVisibility(View.GONE);
     box.addView(modePulse);
     modes = new BudsModeSelector(this);
-    LinearLayout.LayoutParams modeLayout = new LinearLayout.LayoutParams(-1, dp(52));
-    modeLayout.topMargin = dp(6);
-    box.addView(modes, modeLayout);
-    addModeButton(modes, "Noise Cancellation", 0x08);
+    box.addView(modes, new LinearLayout.LayoutParams(-1, dp(50)));
+    addModeButton(modes, "ANC", 0x08);
     addModeButton(modes, "Normal", 0x01);
     addModeButton(modes, "Transparency", 0x02);
-    autoButton = new GlassSwitch(this, "Auto on", "Auto off", "Earbud automation");
-    boolean budsConnected = T200Controller.isConnected(this);
-    autoButton.setSwitchOn(budsConnected && !ridePrefs.getBoolean("buds_manual_override", false), false);
-    LinearLayout.LayoutParams autoLayout = new LinearLayout.LayoutParams(dp(112), dp(48));
-    autoLayout.gravity = android.view.Gravity.END;
-    box.addView(autoButton, autoLayout);
-    autoButton.setOnClickListener(v -> toggleAutomaticBuds());
     budsPermission = control(box, "Allow Nearby devices", false, false);
     budsPermission.setOnClickListener(v -> requestPermissions(
         new String[]{Manifest.permission.BLUETOOTH_CONNECT}, 5));
-    updateBudsAvailability(budsConnected);
+    updateBudsAvailability(budsConnected, earbudsPresent);
     status = label("", 14, MUTED, false);
     status.setPadding(0, dp(8), 0, 0);
     box.addView(status);
     showMessage(status, "");
-    TextView historyHeading = label("Ride history", 22, INK, true);
-    historyHeading.setPadding(0, dp(18), 0, dp(6));
-    box.addView(historyHeading);
+    addRideDataTab(screen, b != null && b.getBoolean("ride_data_open"));
+  }
+
+  private void showDialMode(boolean adaptive, boolean animate) {
+    dialScaleButton.setSelected(adaptive);
+    dialScaleButton.setIconColor(adaptive ? MINT : MUTED);
+    dialScaleButton.showState(adaptive, animate);
+    rangeLabel.setText(adaptive ? "Adaptive" : "0–120");
+    dialScaleButton.setContentDescription(adaptive ? "Adaptive dial on" : "Fixed dial, 0 to 120");
+    dialScaleButton.setTooltipText("Switch dial range");
+  }
+
+  private static void setTextIfChanged(TextView view, String text) {
+    if (!android.text.TextUtils.equals(view.getText(), text)) view.setText(text);
+  }
+
+  private void divider(LinearLayout parent, int top) {
+    View rule = new View(this);
+    rule.setBackgroundColor(LINE);
+    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(1));
+    lp.topMargin = dp(top);
+    lp.bottomMargin = dp(top);
+    parent.addView(rule, lp);
+  }
+
+  private TextView readout(LinearLayout parent, String heading, int size, int color, boolean clock) {
+    LinearLayout labels = new LinearLayout(this);
+    labels.setOrientation(LinearLayout.VERTICAL);
+    labels.setPadding(0, dp(6), 0, dp(6));
+    parent.addView(labels, new LinearLayout.LayoutParams(-1, -2));
+    if (clock) {
+      LinearLayout headingRow = new LinearLayout(this);
+      headingRow.setGravity(Gravity.CENTER_VERTICAL);
+      durationIcon = new AnimatedIcon(this, IconConfig.CLOCK, MUTED);
+      headingRow.addView(durationIcon, new LinearLayout.LayoutParams(dp(16), dp(18)));
+      TextView name = label(heading, 13, MUTED, false);
+      name.setPadding(dp(4), 0, 0, 0);
+      headingRow.addView(name);
+      labels.addView(headingRow);
+    } else {
+      labels.addView(label(heading, 13, MUTED, false));
+    }
+    TextView value = label("", size, color, true);
+    value.setFontFeatureSettings("tnum");
+    value.setSingleLine();
+    value.setAutoSizeTextTypeUniformWithConfiguration(14, size, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
+    labels.addView(value, new LinearLayout.LayoutParams(-1, dp(size + 12)));
+    return value;
+  }
+
+  private void addRideDataTab(LinearLayout screen, boolean dataOpen) {
+    ScrollView data = new ScrollView(this);
+    LinearLayout body = new LinearLayout(this);
+    body.setOrientation(LinearLayout.VERTICAL);
+    body.setPadding(dp(16), dp(14), dp(16), dp(18));
+    data.addView(body);
+    pages.addView(data, new FrameLayout.LayoutParams(-1, -1));
+    body.addView(label("Ride Assistant", 26, INK, true));
+    divider(body, 12);
+    TextView title = label("Ride Data", 25, INK, true);
+    if (android.os.Build.VERSION.SDK_INT >= 28) title.setAccessibilityHeading(true);
+    body.addView(title);
+    LinearLayout currentHeading = new LinearLayout(this);
+    currentHeading.setGravity(Gravity.CENTER_VERTICAL);
+    currentHeading.setPadding(0, dp(12), 0, 0);
+    dataSummaryTitle = label("Current ride", 18, INK, true);
+    currentHeading.addView(dataSummaryTitle);
+    liveStartIcon = new AnimatedIcon(this, IconConfig.ROUTE_START, MUTED);
+    LinearLayout.LayoutParams marker = new LinearLayout.LayoutParams(dp(19), dp(19));
+    marker.leftMargin = dp(6);
+    currentHeading.addView(liveStartIcon, marker);
+    body.addView(currentHeading);
+    LinearLayout readings = new LinearLayout(this);
+    readings.setGravity(Gravity.CENTER_VERTICAL);
+    LinearLayout distance = new LinearLayout(this);
+    distance.setOrientation(LinearLayout.VERTICAL);
+    readings.addView(distance, new LinearLayout.LayoutParams(0, -2, 1.06f));
+    distanceValue = readout(distance, "Distance", 32, MINT, false);
+    View separator = new View(this);
+    separator.setBackgroundColor(LINE);
+    readings.addView(separator, new LinearLayout.LayoutParams(dp(1), dp(174)));
+    LinearLayout rest = new LinearLayout(this);
+    rest.setOrientation(LinearLayout.VERTICAL);
+    rest.setPadding(dp(12), 0, 0, 0);
+    readings.addView(rest, new LinearLayout.LayoutParams(0, -2, 1));
+    durationValue = readout(rest, "Duration", 22, INK, true);
+    divider(rest, 0);
+    averageValue = readout(rest, "Average speed", 22, INK, false);
+    divider(rest, 0);
+    topValue = readout(rest, "Top speed", 22, INK, false);
+    body.addView(readings);
+    divider(body, 10);
+    TextView historyHeading = label("Ride history", 20, INK, true);
+    if (android.os.Build.VERSION.SDK_INT >= 28) historyHeading.setAccessibilityHeading(true);
+    body.addView(historyHeading);
     historyList = new LinearLayout(this);
     historyList.setOrientation(LinearLayout.VERTICAL);
-    box.addView(historyList);
-    addNavigationTab(screen, b != null && b.getBoolean("navigation_open"));
-  }
+    body.addView(historyList);
 
-  private void addNavigationTab(LinearLayout screen, boolean navigationOpen) {
-    FrameLayout navigationPage = new FrameLayout(this);
-    LinearLayout skeleton = new LinearLayout(this);
-    skeleton.setOrientation(LinearLayout.VERTICAL);
-    skeleton.setPadding(dp(16), dp(20), dp(16), dp(20));
-    navigationPlaceholder(skeleton, 132, 34);
-    navigationPlaceholder(skeleton, -1, 252);
-    navigationPlaceholder(skeleton, -1, 72);
-    navigationPlaceholder(skeleton, -1, 72);
-    navigationPlaceholder(skeleton, -1, 148);
-    navigationPage.addView(skeleton, new FrameLayout.LayoutParams(-1, -1));
-    View shade = new View(this);
-    shade.setBackgroundColor(0xbb101316);
-    navigationPage.addView(shade, new FrameLayout.LayoutParams(-1, -1));
-    LinearLayout card = new LinearLayout(this);
-    card.setOrientation(LinearLayout.VERTICAL);
-    card.setGravity(Gravity.CENTER);
-    card.setPadding(dp(28), dp(28), dp(28), dp(28));
-    card.setBackground(surface(PANEL, 0xff386361));
-    TextView heading = label("Navigation", 24, INK, true);
-    heading.setGravity(Gravity.CENTER);
-    if (android.os.Build.VERSION.SDK_INT >= 28) heading.setAccessibilityHeading(true);
-    card.addView(heading);
-    TextView message = label("Coming soon", 16, MINT, false);
-    message.setGravity(Gravity.CENTER);
-    message.setPadding(0, dp(8), 0, 0);
-    card.addView(message);
-    FrameLayout.LayoutParams cardLayout = new FrameLayout.LayoutParams(
-        -1, -2, Gravity.CENTER);
-    cardLayout.setMargins(dp(36), 0, dp(36), 0);
-    navigationPage.addView(card, cardLayout);
-    pages.addView(navigationPage, new FrameLayout.LayoutParams(-1, -1));
-
+    FrameLayout bar = new FrameLayout(this);
+    bar.setBackgroundColor(PANEL);
     RadioGroup tabs = new RadioGroup(this);
     tabs.setOrientation(LinearLayout.HORIZONTAL);
-    tabs.setBackgroundColor(PANEL);
-    tabs.setPadding(dp(12), dp(4), dp(12), dp(4));
     rideTab = addTab(tabs, "Ride");
-    RadioButton navigationTab = addTab(tabs, "Navigation");
-    tabs.setOnCheckedChangeListener((group, selected) -> showTab(selected == navigationTab.getId()));
-    tabs.check(navigationOpen ? navigationTab.getId() : rideTab.getId());
-    screen.addView(tabs, new LinearLayout.LayoutParams(-1, -2));
-  }
-
-  private void navigationPlaceholder(LinearLayout parent, int width, int height) {
-    View block = new View(this);
-    block.setBackground(surface(0xff222d33, 0xff2f4248));
-    LinearLayout.LayoutParams layout = new LinearLayout.LayoutParams(
-        width < 0 ? width : dp(width), dp(height));
-    layout.bottomMargin = dp(14);
-    parent.addView(block, layout);
-    android.animation.ValueAnimator pulse = android.animation.ValueAnimator.ofFloat(0.35f, 0.7f);
-    pulse.setDuration(1050);
-    pulse.setRepeatMode(android.animation.ValueAnimator.REVERSE);
-    pulse.setRepeatCount(android.animation.ValueAnimator.INFINITE);
-    pulse.addUpdateListener(animation -> block.setAlpha((float) animation.getAnimatedValue()));
-    pulse.start();
+    RadioButton dataTab = addTab(tabs, "Ride Data");
+    bar.addView(tabs, new FrameLayout.LayoutParams(-1, -2));
+    LinearLayout icons = new LinearLayout(this);
+    icons.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+    rideIcon = new AnimatedIcon(this, IconConfig.SPEEDOMETER, MINT);
+    rideDataIcon = new AnimatedIcon(this, IconConfig.RIDE_DATA, MUTED);
+    icons.addView(rideIcon, new LinearLayout.LayoutParams(0, dp(22), 1));
+    icons.addView(rideDataIcon, new LinearLayout.LayoutParams(0, dp(22), 1));
+    FrameLayout.LayoutParams iconLayout = new FrameLayout.LayoutParams(-1, dp(22), Gravity.TOP);
+    iconLayout.topMargin = dp(7);
+    bar.addView(icons, iconLayout);
+    tabs.setOnCheckedChangeListener((group, selected) -> showTab(selected == dataTab.getId()));
+    tabs.check(dataOpen ? dataTab.getId() : rideTab.getId());
+    screen.addView(bar, new LinearLayout.LayoutParams(-1, -2));
   }
 
   private RadioButton addTab(RadioGroup tabs, String title) {
@@ -780,22 +1083,41 @@ public class MainActivity extends Activity {
     tab.setText(title);
     tab.setTextSize(15);
     tab.setGravity(Gravity.CENTER);
+    tab.setPadding(0, dp(21), 0, 0);
     tab.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
     int[] checked = {android.R.attr.state_checked};
     tab.setTextColor(new ColorStateList(new int[][]{checked, new int[0]}, new int[]{MINT, MUTED}));
     android.graphics.drawable.StateListDrawable track = new android.graphics.drawable.StateListDrawable();
-    track.addState(checked, surface(0xff1c3539, 0xff386361));
-    track.addState(new int[0], surface(PANEL, PANEL));
+    android.graphics.drawable.GradientDrawable underline = new android.graphics.drawable.GradientDrawable();
+    underline.setColor(MINT);
+    underline.setCornerRadius(dp(2));
+    android.graphics.drawable.LayerDrawable active = new android.graphics.drawable.LayerDrawable(
+        new android.graphics.drawable.Drawable[]{new android.graphics.drawable.ColorDrawable(0xff152728), underline});
+    active.setLayerSize(1, dp(72), dp(2));
+    active.setLayerGravity(1, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+    track.addState(new int[]{android.R.attr.state_focused}, surface(0xff1c3539, MINT));
+    track.addState(checked, active);
+    track.addState(new int[0], new android.graphics.drawable.ColorDrawable(PANEL));
     tab.setBackground(new android.graphics.drawable.RippleDrawable(
         ColorStateList.valueOf(0x3359f5cf), track, null));
-    RadioGroup.LayoutParams layout = new RadioGroup.LayoutParams(0, dp(48), 1);
+    RadioGroup.LayoutParams layout = new RadioGroup.LayoutParams(0, dp(56), 1);
     layout.setMargins(dp(4), 0, dp(4), 0);
     tabs.addView(tab, layout);
     return tab;
   }
 
   private void showTab(boolean navigation) {
-    pages.setDisplayedChild(navigation ? 1 : 0);
+    int page = navigation ? 1 : 0;
+    boolean changed = pages.getDisplayedChild() != page;
+    pages.setDisplayedChild(page);
+    rideIcon.setIconColor(navigation ? MUTED : MINT);
+    rideDataIcon.setIconColor(navigation ? MINT : MUTED);
+    if (changed && navigation) {
+      rideDataIcon.post(rideDataIcon::cue);
+      animateNewRides();
+      if (riding) liveStartIcon.post(liveStartIcon::cue);
+    }
+    scheduleDialFocus(3000);
     if (android.os.Build.VERSION.SDK_INT >= 33) {
       OnBackInvokedDispatcher dispatcher = getOnBackInvokedDispatcher();
       if (navigation && navigationBack == null) {
@@ -810,7 +1132,7 @@ public class MainActivity extends Activity {
 
   @Override protected void onSaveInstanceState(Bundle state) {
     super.onSaveInstanceState(state);
-    state.putBoolean("navigation_open", pages.getDisplayedChild() == 1);
+    state.putBoolean("ride_data_open", pages.getDisplayedChild() == 1);
   }
 
   @Override public void onBackPressed() {
@@ -819,21 +1141,10 @@ public class MainActivity extends Activity {
   }
 
   private void hideStatusBar(android.view.Window window) {
+    window.addFlags(android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN);
     if (android.os.Build.VERSION.SDK_INT >= 30 && window.getInsetsController() != null) {
       window.getInsetsController().hide(android.view.WindowInsets.Type.statusBars());
-    } else {
-      window.addFlags(android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN);
     }
   }
 
-  private TextView statTile(LinearLayout row, String title) {
-    LinearLayout tile = new LinearLayout(this);
-    tile.setOrientation(LinearLayout.VERTICAL);
-    tile.setPadding(dp(12), dp(7), dp(10), dp(7));
-    tile.setBackground(surface(PANEL, LINE));
-    LinearLayout.LayoutParams layout = new LinearLayout.LayoutParams(0, -2, 1);
-    layout.setMargins(row.getChildCount() == 0 ? 0 : dp(8), dp(7), 0, 0);
-    row.addView(tile, layout);
-    return metric(tile, title, 21, INK);
-  }
 }

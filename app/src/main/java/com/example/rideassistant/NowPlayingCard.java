@@ -8,7 +8,11 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.res.ColorStateList;
 import android.graphics.Bitmap;
+import android.graphics.Canvas;
 import android.graphics.ImageDecoder;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.PathMeasure;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
@@ -22,15 +26,16 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.provider.Settings;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.widget.Button;
 import android.widget.FrameLayout;
-import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.SeekBar;
 import android.widget.TextView;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -41,6 +46,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Collections;
+import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -54,9 +60,21 @@ final class NowPlayingCard extends LinearLayout {
     private final ExecutorService artworkLoader = Executors.newSingleThreadExecutor();
     private final MediaSessionManager.OnActiveSessionsChangedListener sessions = this::selectSession;
     private final ImageView artwork;
-    private final TextView title, artist;
+    private final TextView heading, title, artist;
     private final Button allow, source;
-    private final ImageButton previous, playPause, next;
+    private final AnimatedIcon previous, next, playPause;
+    private final TextView resumeCountdown;
+    private final ResumeOutline resumeOutline = new ResumeOutline();
+    private final SeekBar progress;
+    private final TextView elapsed, total;
+    private long durationMs = -1;
+    private boolean scrubbing;
+    private final Runnable progressTick = new Runnable() {
+        @Override public void run() {
+            updateProgress();
+            if (observing) main.postDelayed(this, 250);
+        }
+    };
     private final Runnable browseLocalAudio;
     private MediaController controller;
     private MediaController.Callback callback;
@@ -71,8 +89,7 @@ final class NowPlayingCard extends LinearLayout {
         manager = context.getSystemService(MediaSessionManager.class);
         access = MusicPlayer.access(context);
         setOrientation(VERTICAL);
-        setPadding(dp(12), dp(12), dp(12), dp(8));
-        setBackground(surface(0xff151b20, 16));
+        setPadding(0, dp(7), 0, dp(6));
 
         LinearLayout track = new LinearLayout(context);
         track.setGravity(Gravity.CENTER_VERTICAL);
@@ -80,7 +97,7 @@ final class NowPlayingCard extends LinearLayout {
         FrameLayout cover = new FrameLayout(context);
         cover.setBackground(surface(0xff233c49, 10));
         cover.setClipToOutline(true);
-        track.addView(cover, new LayoutParams(dp(56), dp(56)));
+        track.addView(cover, new LayoutParams(dp(62), dp(62)));
         TextView note = label("♫", 25, MINT, false);
         note.setGravity(Gravity.CENTER);
         note.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
@@ -93,28 +110,37 @@ final class NowPlayingCard extends LinearLayout {
         LinearLayout text = new LinearLayout(context);
         text.setOrientation(VERTICAL);
         LayoutParams textLayout = new LayoutParams(0, WRAP_CONTENT, 1);
-        textLayout.setMarginStart(dp(12));
+        textLayout.setMarginStart(dp(8));
         track.addView(text, textLayout);
-        text.addView(label("Now playing", 12, MINT, true));
+        heading = label("Now playing", 12, MINT, true);
+        text.addView(heading);
         title = label("Music", 17, TEXT, true);
         title.setSingleLine(true);
         title.setEllipsize(TextUtils.TruncateAt.END);
         artist = label("", 13, MUTED, false);
         text.addView(title);
+        artist.setSingleLine(true);
+        artist.setEllipsize(TextUtils.TruncateAt.END);
         text.addView(artist);
         source = new Button(context);
         source.setAllCaps(false);
         source.setSingleLine(true);
         source.setEllipsize(TextUtils.TruncateAt.END);
-        source.setMaxWidth(dp(119));
+        source.setMinWidth(0);
+        source.setMinimumWidth(0);
+        source.setMinHeight(0);
+        source.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
         source.setTextSize(12);
         source.setTextColor(MINT);
-        source.setPadding(dp(8), 0, dp(8), 0);
+        source.setPadding(0, 0, dp(3), 0);
         source.setStateListAnimator(null);
-        source.setBackground(ripple(0xff1e343d));
+        source.setBackground(AnimatedIcon.actionBackground());
+        source.setTooltipText("Choose music app");
         source.setContentDescription("Choose music app");
         source.setOnClickListener(view -> choosePlayer());
-        track.addView(source, new LayoutParams(WRAP_CONTENT, dp(48)));
+        text.addView(source, new LayoutParams(MATCH_PARENT, dp(28)));
+        text.setMinimumHeight(dp(48));
+        text.setOnClickListener(view -> choosePlayer());
 
         allow = new Button(context);
         allow.setText("Enable music access");
@@ -124,24 +150,129 @@ final class NowPlayingCard extends LinearLayout {
         LayoutParams permissionLayout = new LayoutParams(MATCH_PARENT, dp(48));
         permissionLayout.topMargin = dp(8);
         addView(allow, permissionLayout);
-        allow.setOnClickListener(view -> context.startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)));
+        allow.setOnClickListener(view -> {
+            if (controlsReady()) context.startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));
+        });
+
+        progress = new SeekBar(context);
+        progress.setMax(1000);
+        progress.setProgressTintList(ColorStateList.valueOf(MINT));
+        progress.setThumbTintList(ColorStateList.valueOf(MINT));
+        progress.setProgressBackgroundTintList(ColorStateList.valueOf(0xff354249));
+        LayoutParams progressLayout = new LayoutParams(MATCH_PARENT, dp(28));
+        progressLayout.leftMargin = dp(65);
+        addView(progress, progressLayout);
+        LinearLayout times = new LinearLayout(context);
+        LayoutParams timesLayout = new LayoutParams(MATCH_PARENT, WRAP_CONTENT);
+        timesLayout.leftMargin = dp(71);
+        addView(times, timesLayout);
+        elapsed = label("0:00", 11, MUTED, false);
+        total = label("0:00", 11, MUTED, false);
+        times.addView(elapsed, new LayoutParams(0, WRAP_CONTENT, 1));
+        times.addView(total);
+        progress.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onStartTrackingTouch(SeekBar bar) { scrubbing = true; }
+            @Override public void onProgressChanged(SeekBar bar, int value, boolean fromUser) {
+                if (fromUser && durationMs > 0) elapsed.setText(time(durationMs * value / 1000));
+            }
+            @Override public void onStopTrackingTouch(SeekBar bar) {
+                scrubbing = false;
+                if (controlsReady() && controller != null && durationMs > 0 && canSeek())
+                    controller.getTransportControls().seekTo(durationMs * bar.getProgress() / 1000);
+            }
+        });
 
         LinearLayout controls = new LinearLayout(context);
         controls.setGravity(Gravity.CENTER);
-        LayoutParams controlsLayout = new LayoutParams(MATCH_PARENT, dp(52));
-        controlsLayout.topMargin = dp(6);
-        addView(controls, controlsLayout);
-        previous = mediaButton(controls, android.R.drawable.ic_media_previous, "Previous track", 52);
-        playPause = mediaButton(controls, android.R.drawable.ic_media_play, "Play", 76);
-        next = mediaButton(controls, android.R.drawable.ic_media_next, "Next track", 52);
-        previous.setOnClickListener(view -> {
-            if (controller != null) controller.getTransportControls().skipToPrevious();
+        track.addView(controls, new LayoutParams(WRAP_CONTENT, dp(48)));
+        previous = mediaButton(controls, IconConfig.PREVIOUS, 48, TEXT);
+        playPause = mediaButton(controls, IconConfig.PLAY_PAUSE, 48, MINT);
+        playPause.setForeground(resumeOutline);
+        next = mediaButton(controls, IconConfig.NEXT, 48, TEXT);
+        previous.action("Previous track", view -> {
+            if (controlsReady() && controller != null) {
+                RideAudio.userControl(getContext());
+                controller.getTransportControls().skipToPrevious();
+            }
         });
-        next.setOnClickListener(view -> {
-            if (controller != null) controller.getTransportControls().skipToNext();
+        next.action("Next track", view -> {
+            if (controlsReady() && controller != null) {
+                RideAudio.userControl(getContext());
+                controller.getTransportControls().skipToNext();
+            }
         });
-        playPause.setOnClickListener(view -> togglePlayback());
+        playPause.action("Play", view -> togglePlayback());
+        resumeCountdown = label("", 12, MINT, false);
+        resumeCountdown.setGravity(Gravity.CENTER);
+        resumeCountdown.setVisibility(GONE);
+        addView(resumeCountdown, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
         showUnavailable(false);
+    }
+
+    void setMusicEnabled(boolean enabled) {
+        if (isEnabled() == enabled) return;
+        setEnabled(enabled);
+        setAlpha(enabled ? 1f : 0.45f);
+        heading.setText(enabled ? "Now playing" : "Connect earbuds for music controls");
+        source.setEnabled(enabled);
+        allow.setEnabled(enabled);
+        if (!enabled) {
+            if (playerSheet != null) playerSheet.dismiss();
+            setResumeCountdown(0);
+        }
+        renderPlayback(controller == null ? null : controller.getPlaybackState());
+    }
+
+    private boolean controlsReady() {
+        return isEnabled() && T200Controller.hasHeadphoneOutput(getContext());
+    }
+
+    void setResumeCountdown(long remainingMs) {
+        if (!isEnabled()) remainingMs = 0;
+        long seconds = Math.max(0, remainingMs + 999) / 1000;
+        resumeCountdown.setVisibility(seconds > 0 ? VISIBLE : GONE);
+        if (seconds > 0) {
+            String value = "Auto resume on move · " + time(seconds * 1000);
+            if (!TextUtils.equals(resumeCountdown.getText(), value)) resumeCountdown.setText(value);
+        }
+        resumeOutline.update(Math.min(1, seconds * 1000f / RideAudio.RESUME_WINDOW_MS));
+    }
+
+    private final class ResumeOutline extends android.graphics.drawable.Drawable {
+        private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path outline = new Path(), remaining = new Path();
+        private final PathMeasure length = new PathMeasure();
+        private float fraction;
+
+        void update(float next) {
+            if (fraction == next) return;
+            fraction = next;
+            invalidateSelf();
+        }
+
+        @Override public void draw(Canvas canvas) {
+            if (fraction <= 0) return;
+            float inset = dp(2);
+            android.graphics.Rect bounds = getBounds();
+            float radius = bounds.height() / 2f - inset;
+            outline.rewind();
+            outline.addRoundRect(bounds.left + inset, bounds.top + inset,
+                    bounds.right - inset, bounds.bottom - inset, radius, radius, Path.Direction.CW);
+            stroke.setStyle(Paint.Style.STROKE);
+            stroke.setStrokeWidth(inset);
+            stroke.setStrokeCap(Paint.Cap.ROUND);
+            stroke.setColor(0x5530f2e4);
+            canvas.drawPath(outline, stroke);
+            length.setPath(outline, true);
+            remaining.rewind();
+            length.getSegment(0, length.getLength() * fraction, remaining, true);
+            stroke.setColor(MINT);
+            canvas.drawPath(remaining, stroke);
+        }
+
+        @Override public void setAlpha(int alpha) {}
+        @Override public void setColorFilter(android.graphics.ColorFilter filter) {}
+        @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
     }
 
     void start() {
@@ -150,6 +281,8 @@ final class NowPlayingCard extends LinearLayout {
             List<MediaController> active = manager.getActiveSessions(access);
             manager.addOnActiveSessionsChangedListener(sessions, access, main);
             observing = true;
+            main.removeCallbacks(progressTick);
+            main.post(progressTick);
             allow.setVisibility(GONE);
             selectSession(active);
         } catch (SecurityException missingAccess) {
@@ -166,6 +299,7 @@ final class NowPlayingCard extends LinearLayout {
     void stop() {
         if (observing) manager.removeOnActiveSessionsChangedListener(sessions);
         observing = false;
+        main.removeCallbacks(progressTick);
         unbind();
     }
 
@@ -190,6 +324,7 @@ final class NowPlayingCard extends LinearLayout {
     }
 
     private void choosePlayer() {
+        if (!controlsReady()) return;
         Context context = getContext();
         if (playerSheet != null && playerSheet.isShowing()) return;
         playerSheet = new ThemedSheet(context, "Music player");
@@ -198,7 +333,7 @@ final class NowPlayingCard extends LinearLayout {
         playerSheet.button("Follow active player", selected.isEmpty(), () -> changePlayer("", false));
         playerSheet.button("Play audio file", selected.equals(context.getPackageName()), () -> {
             playerSheet.dismiss();
-            browseLocalAudio.run();
+            if (controlsReady()) browseLocalAudio.run();
         });
         for (Map.Entry<String, String> app : MusicPlayer.options(context).entrySet()) {
             String name = app.getKey();
@@ -208,6 +343,7 @@ final class NowPlayingCard extends LinearLayout {
     }
 
     private void changePlayer(String name, boolean openIfInactive) {
+        if (!controlsReady()) return;
         Context context = getContext();
         MusicPlayer.select(context, name);
         playerSheet.dismiss();
@@ -245,6 +381,8 @@ final class NowPlayingCard extends LinearLayout {
         if (controller != null) controller.unregisterCallback(callback);
         controller = null;
         callback = null;
+        durationMs = -1;
+        updateProgress();
         clearArtwork();
     }
 
@@ -262,6 +400,8 @@ final class NowPlayingCard extends LinearLayout {
 
     private void renderTrack(MediaMetadata metadata) {
         clearArtwork();
+        durationMs = metadata == null ? -1 : metadata.getLong(MediaMetadata.METADATA_KEY_DURATION);
+        updateProgress();
         MediaDescription description = metadata == null ? null : metadata.getDescription();
         CharSequence trackTitle = description == null ? null : description.getTitle();
         CharSequence performer = metadata == null ? null : metadata.getText(MediaMetadata.METADATA_KEY_ARTIST);
@@ -341,15 +481,46 @@ final class NowPlayingCard extends LinearLayout {
     private void renderPlayback(PlaybackState playback) {
         long actions = playback == null ? 0 : playback.getActions();
         boolean pause = shouldPause(playback);
-        playPause.setImageResource(pause ? android.R.drawable.ic_media_pause : android.R.drawable.ic_media_play);
-        playPause.setContentDescription(controller == null ? "Play audio file" : pause ? "Pause" : "Play");
+        playPause.showState(pause, isEnabled());
+        String action = controller == null ? "Play audio file" : pause ? "Pause" : "Play";
+        playPause.setContentDescription(action);
+        playPause.setTooltipText(action);
         setAvailable(playPause, controller == null || (actions & (PlaybackState.ACTION_PLAY_PAUSE
                 | (pause ? PlaybackState.ACTION_PAUSE : PlaybackState.ACTION_PLAY))) != 0);
         setAvailable(previous, (actions & PlaybackState.ACTION_SKIP_TO_PREVIOUS) != 0);
         setAvailable(next, (actions & PlaybackState.ACTION_SKIP_TO_NEXT) != 0);
+        updateProgress();
+    }
+
+    private boolean canSeek() {
+        PlaybackState state = controller == null ? null : controller.getPlaybackState();
+        return state != null && (state.getActions() & PlaybackState.ACTION_SEEK_TO) != 0;
+    }
+
+    private void updateProgress() {
+        PlaybackState state = controller == null ? null : controller.getPlaybackState();
+        boolean available = durationMs > 0 && state != null;
+        progress.setEnabled(isEnabled() && available && canSeek());
+        progress.setAlpha(available ? 1f : 0.35f);
+        total.setText(available ? time(durationMs) : "0:00");
+        if (scrubbing) return;
+        long position = state == null ? 0 : state.getPosition();
+        if (state != null && state.getState() == PlaybackState.STATE_PLAYING)
+            position += (long) ((SystemClock.elapsedRealtime() - state.getLastPositionUpdateTime())
+                    * state.getPlaybackSpeed());
+        position = available ? Math.max(0, Math.min(durationMs, position)) : 0;
+        elapsed.setText(time(position));
+        progress.setProgress(available ? (int) (position * 1000 / durationMs) : 0);
+    }
+
+    private static String time(long ms) {
+        long seconds = Math.max(0, ms) / 1000;
+        return String.format(Locale.getDefault(), "%d:%02d", seconds / 60, seconds % 60);
     }
 
     private void togglePlayback() {
+        if (!controlsReady()) return;
+        RideAudio.userControl(getContext());
         if (controller == null) {
             browseLocalAudio.run();
             return;
@@ -375,21 +546,17 @@ final class NowPlayingCard extends LinearLayout {
                 || playback.getState() == PlaybackState.STATE_CONNECTING);
     }
 
-    private ImageButton mediaButton(LinearLayout controls, int icon, String action, int width) {
-        ImageButton button = new ImageButton(getContext());
-        button.setContentDescription(action);
-        button.setImageResource(icon);
-        button.setImageTintList(ColorStateList.valueOf(width > 52 ? MINT : TEXT));
-        button.setBackground(ripple(0xff23313b));
+    private AnimatedIcon mediaButton(LinearLayout controls, IconConfig icon, int width, int tint) {
+        AnimatedIcon button = new AnimatedIcon(getContext(), icon, tint);
+        button.setPadding(dp(8), dp(8), dp(8), dp(8));
         LayoutParams layout = new LayoutParams(dp(width), dp(48));
-        layout.setMargins(dp(4), 0, dp(4), 0);
         controls.addView(button, layout);
         return button;
     }
 
-    private void setAvailable(ImageButton button, boolean available) {
-        button.setEnabled(available);
-        button.setAlpha(available ? 1 : 0.35f);
+    private void setAvailable(android.view.View button, boolean available) {
+        button.setEnabled(isEnabled() && available);
+        button.setAlpha(!isEnabled() || available ? 1 : 0.35f);
     }
 
     private TextView label(String text, int size, int color, boolean bold) {

@@ -3,68 +3,69 @@ package com.example.rideassistant;
 import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Canvas;
+import android.graphics.LinearGradient;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.Picture;
 import android.graphics.RectF;
+import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.view.View;
 import android.view.animation.LinearInterpolator;
 
 final class SpeedGauge extends View {
     private static final float START = 145, SWEEP = 250;
-    private static final int LOW_MAX = 60, HIGH_MAX = 140;
+    private static final int LOW_MAX = DialRange.LOW, HIGH_MAX = DialRange.HIGH;
     private static final int CYAN = 0xff30f2e4, AMBER = 0xffffa452, INK = 0xffe8eeef;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF arc = new RectF(28, 28, 272, 272);
     private final RectF innerArc = new RectF(48, 48, 252, 252);
-    private final RectF fuelArc = new RectF(15, 15, 285, 285);
-    private final SpeedDigits digits = new SpeedDigits();
+    private final Typeface digits = Typeface.create("sans-serif", Typeface.BOLD);
+    private final Path bezel = new Path();
+    private final Picture housing = new Picture();
+    private final Shader steel = new LinearGradient(140, 141, 160, 159,
+            new int[]{0xff343b3a, 0xffe5eeeb, 0xff5d6564, 0xffb6c2be}, null, Shader.TileMode.CLAMP);
     private final MotionTrail needleTrail = new MotionTrail();
     private final MotionTrail scaleTrail = new MotionTrail();
     private final Typeface mono = Typeface.create("sans-serif-condensed", Typeface.BOLD);
     private final Picture face = new Picture();
     private ValueAnimator startup;
     private final DialMotion motion = new DialMotion();
+    private final DialMotion digitMotion = new DialMotion();
     private long lastFix = -1;
     private long fixIntervalMs = 1000;
     private boolean tracking;
     private ValueAnimator rangeMotion;
     private int max = LOW_MAX;
     private float needleScale = LOW_MAX;
-    private float displayed, speed;
-    private boolean snapDigits;
-    private float fuelFraction = -1;
-    private float reserveFraction;
+    private float displayed, displayedDigits, speed, forecast;
+    private float brakingStrength;
+    private long forecastUntil;
 
-    void setFuel(float remaining, float capacity, float reminderKm, float reserveMileage) {
-        float fraction = remaining >= 0 && capacity > 0
-                ? FuelEstimate.tankFraction(remaining, capacity) : -1;
-        float reserve = capacity > 0 && reserveMileage > 0
-                ? Math.min(1, reminderKm / reserveMileage / capacity) : 0;
-        if (fuelFraction == fraction && reserveFraction == reserve) return;
-        fuelFraction = fraction;
-        reserveFraction = reserve;
-        invalidate();
-    }
-
-    SpeedGauge(Context context, boolean expanded) {
+    SpeedGauge(Context context, int range) {
         super(context);
-        max = expanded ? HIGH_MAX : LOW_MAX;
+        max = range;
         needleScale = max;
+        drawHousing(housing.beginRecording(300, 300));
+        housing.endRecording();
         drawFace(face.beginRecording(300, 300));
         face.endRecording();
         setContentDescription("Speedometer, 0 kilometers per hour");
     }
 
-    void setExpanded(boolean expanded) {
-        int next = expanded ? HIGH_MAX : LOW_MAX;
+    void setRange(int next) {
         if (next == max) return;
         max = next;
         drawFace(face.beginRecording(300, 300));
         face.endRecording();
         if (rangeMotion != null) rangeMotion.cancel();
+        if (!ValueAnimator.areAnimatorsEnabled()) {
+            needleScale = max;
+            invalidate();
+            return;
+        }
         rangeMotion = ValueAnimator.ofFloat(needleScale, max);
-        rangeMotion.setDuration(650);
+        rangeMotion.setDuration(460);
         rangeMotion.addUpdateListener(frame -> {
             needleScale = (float) frame.getAnimatedValue();
             invalidate();
@@ -78,22 +79,28 @@ final class SpeedGauge extends View {
             lastFix = -1;
             fixIntervalMs = 1000;
             speed = 0;
+            brakingStrength = 0;
+            forecastUntil = 0;
             motion.clear();
+            digitMotion.clear();
             stopTracking();
             if (hadReading && (startup == null || !startup.isRunning())) {
                 needleTrail.reset();
-                snapDigits = true;
                 render(0);
                 setContentDescription("Speedometer, 0 kilometers per hour");
             }
             return;
         }
         if (fixTime <= lastFix) return;
-        if (lastFix >= 0 && fixTime - lastFix <= 2000) {
-            fixIntervalMs = (fixIntervalMs * 2 + fixTime - lastFix) / 3;
+        long interval = lastFix < 0 ? 0 : fixTime - lastFix;
+        if (interval > 0 && interval <= 2000) {
+            fixIntervalMs = (fixIntervalMs * 2 + interval) / 3;
         }
         lastFix = fixTime;
         float next = Math.max(0, value);
+        brakingStrength = SpeedForecast.brakingStrength(speed, next, interval);
+        forecast = SpeedForecast.target(speed, next, interval);
+        forecastUntil = forecast == next ? 0 : fixTime + Math.min(1600, Math.max(700, fixIntervalMs + 200));
         speed = next;
         setContentDescription("Speedometer, " + Math.round(speed) + " kilometers per hour");
         if (startup != null && startup.isRunning()) {
@@ -111,12 +118,10 @@ final class SpeedGauge extends View {
             return;
         }
         long now = android.os.SystemClock.elapsedRealtime();
-        motion.retarget(speed, now, displayed, fixIntervalMs);
+        motion.retarget(now < forecastUntil ? forecast : speed, now, displayed, fixIntervalMs, brakingStrength);
+        digitMotion.retarget(speed, now, displayedDigits, fixIntervalMs, brakingStrength);
         if (tracking) return;
-        if (!motion.hasPending(now)) {
-            if (displayed != speed) render(speed);
-            return;
-        }
+        if (!motion.hasPending(now) && !digitMotion.hasPending(now) && now >= forecastUntil) return;
         tracking = true;
         postOnAnimation(trackFrame);
     }
@@ -129,8 +134,14 @@ final class SpeedGauge extends View {
     private final Runnable trackFrame = new Runnable() {
         @Override public void run() {
             long now = android.os.SystemClock.elapsedRealtime();
-            render(motion.speedAt(now));
-            if (!motion.hasPending(now)) tracking = false;
+            if (forecastUntil != 0 && now >= forecastUntil) {
+                forecastUntil = 0;
+                motion.retarget(speed, now, displayed, fixIntervalMs);
+            }
+            displayed = motion.speedAt(now);
+            displayedDigits = digitMotion.speedAt(now);
+            invalidate();
+            if (!motion.hasPending(now) && !digitMotion.hasPending(now) && forecastUntil == 0) tracking = false;
             else postOnAnimation(this);
         }
     };
@@ -138,10 +149,15 @@ final class SpeedGauge extends View {
     void sweep() {
         stopTracking();
         motion.clear();
+        digitMotion.clear();
+        forecastUntil = 0;
         if (startup != null) startup.cancel();
         needleTrail.reset();
-        snapDigits = true;
         render(0);
+        if (!ValueAnimator.areAnimatorsEnabled()) {
+            enqueueFix();
+            return;
+        }
         startup = new ValueAnimator();
         startup.setDuration(1700);
         startup.setValues(android.animation.PropertyValuesHolder.ofKeyframe("speed",
@@ -165,6 +181,7 @@ final class SpeedGauge extends View {
 
     private void render(float value) {
         displayed = value;
+        displayedDigits = value;
         invalidate();
     }
 
@@ -174,7 +191,6 @@ final class SpeedGauge extends View {
         if (rangeMotion != null) rangeMotion.cancel();
         needleTrail.reset();
         scaleTrail.reset();
-        snapDigits = true;
         super.onDetachedFromWindow();
     }
 
@@ -184,18 +200,18 @@ final class SpeedGauge extends View {
         canvas.save();
         canvas.translate((getWidth() - side) / 2, (getHeight() - side) / 2);
         canvas.scale(side / 300, side / 300);
+        canvas.drawPicture(housing);
         long now = System.nanoTime();
         boolean animate = ValueAnimator.areAnimatorsEnabled();
         boolean morphing = rangeMotion != null && rangeMotion.isRunning();
+        float red = redStart(needleScale);
         if (morphing) {
             float wake = animate ? scaleTrail.sample(needleScale, now, 4) : 0;
             drawFace(canvas, needleScale, needleScale - wake);
         }
         else canvas.drawPicture(face);
-        drawFuel(canvas);
         paint.setStyle(Paint.Style.FILL);
         float orange = orangeStart(needleScale);
-        float red = redStart(needleScale);
         int needleColor = displayed >= red ? 0xfff46049 : displayed >= orange ? AMBER : CYAN;
         paint.setStrokeWidth(3);
         float degrees = START + SWEEP * Math.min(1, displayed / needleScale);
@@ -208,14 +224,6 @@ final class SpeedGauge extends View {
             canvas.drawArc(innerArc, START, SWEEP * Math.min(1, displayed / needleScale), false, paint);
             paint.setStyle(Paint.Style.FILL);
         }
-        if (displayed >= red) {
-            paint.setColor(0x44f46049);
-            paint.setStrokeWidth(12);
-            ray(canvas, radians, 12, 118);
-            paint.setColor(0x88f46049);
-            paint.setStrokeWidth(7);
-            ray(canvas, radians, 12, 118);
-        }
         boolean needleMoving = Math.abs(trail) > 0.32f;
         if (needleMoving) {
             for (int sample = 4; sample > 0; sample--) {
@@ -224,74 +232,99 @@ final class SpeedGauge extends View {
                 ray(canvas, Math.toRadians(degrees - trail * sample / 4), 14, 116);
             }
         }
-        paint.setColor(needleColor);
+        paint.setColor(0xfff5fff9);
         paint.setStrokeWidth(3);
         ray(canvas, radians, 0, 118);
-        paint.setColor(0xff4b5c64);
-        canvas.drawCircle(150, 150, 10, paint);
-        paint.setColor(0xff172228);
-        canvas.drawCircle(150, 150, 8, paint);
-        boolean digitsMoving = digits.draw(canvas, paint, Math.round(displayed), now, animate && !snapDigits);
-        snapDigits = false;
+        paint.setShader(steel);
+        canvas.drawCircle(150, 150, 12, paint);
+        paint.setShader(null);
+        paint.setTypeface(digits);
+        paint.setTextAlign(Paint.Align.CENTER);
+        paint.setTextSize(56);
+        paint.setColor(0xfff4f7f3);
+        canvas.drawText(Integer.toString(Math.round(displayedDigits)), 150, 218, paint);
         canvas.restore();
-        if (needleMoving || digitsMoving) postInvalidateOnAnimation();
-    }
-
-    private void drawFuel(Canvas canvas) {
-        if (fuelFraction < 0) return;
-        paint.setStyle(Paint.Style.STROKE);
-        paint.setStrokeCap(Paint.Cap.ROUND);
-        paint.setStrokeWidth(5);
-        paint.setColor(0xff304046);
-        canvas.drawArc(fuelArc, START, SWEEP, false, paint);
-        if (reserveFraction > 0) {
-            paint.setColor(0xffa84d49);
-            canvas.drawArc(fuelArc, START, SWEEP * reserveFraction, false, paint);
-        }
-        if (fuelFraction > 0) {
-            paint.setColor(fuelFraction <= reserveFraction ? 0xffff8079 : CYAN);
-            canvas.drawArc(fuelArc, START, SWEEP * fuelFraction, false, paint);
-        }
-        paint.setStrokeCap(Paint.Cap.BUTT);
-        paint.setStyle(Paint.Style.FILL);
+        if (needleMoving) postInvalidateOnAnimation();
     }
 
     private void drawFace(Canvas canvas) {
         drawFace(canvas, max, max);
     }
 
-    private void drawFace(Canvas canvas, float scale, float trailingScale) {
+    private void drawHousing(Canvas canvas) {
+        bezel.moveTo(118, 5);
+        bezel.quadTo(150, 1, 182, 5);
+        bezel.lineTo(234, 20);
+        bezel.quadTo(255, 24, 265, 45);
+        bezel.lineTo(288, 101);
+        bezel.quadTo(303, 150, 288, 199);
+        bezel.lineTo(265, 255);
+        bezel.quadTo(255, 276, 234, 280);
+        bezel.lineTo(182, 295);
+        bezel.quadTo(150, 299, 118, 295);
+        bezel.lineTo(66, 280);
+        bezel.quadTo(45, 276, 35, 255);
+        bezel.lineTo(12, 199);
+        bezel.quadTo(-3, 150, 12, 101);
+        bezel.lineTo(35, 45);
+        bezel.quadTo(45, 24, 66, 20);
+        bezel.close();
         paint.setStyle(Paint.Style.FILL);
-        paint.setColor(0xff10161b);
-        canvas.drawCircle(150, 150, 143, paint);
+        paint.setShader(new LinearGradient(26, 10, 270, 300,
+                new int[]{0xff626966, 0xff272f30, 0xff101718}, null, Shader.TileMode.CLAMP));
+        canvas.drawPath(bezel, paint);
+        paint.setShader(null);
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(2);
+        paint.setColor(0xff495654);
+        canvas.drawPath(bezel, paint);
+        paint.setStrokeWidth(1.15f);
+        paint.setColor(0xff3b8479);
+        canvas.drawCircle(150, 150, 134, paint);
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(0xff0e1716);
+        canvas.drawCircle(150, 150, 131, paint);
+        for (float x : new float[]{47, 253}) {
+            for (float y : new float[]{42, 258}) {
+                paint.setColor(0xff151c1d);
+                canvas.drawCircle(x, y, 6, paint);
+                paint.setColor(0xff83918e);
+                canvas.drawCircle(x, y - .6f, 3.8f, paint);
+                paint.setColor(0xff293331);
+                paint.setStrokeWidth(1.4f);
+                canvas.drawLine(x - 2.3f, y + 1, x + 2.2f, y - 2.3f, paint);
+            }
+        }
+    }
+
+    private void drawFace(Canvas canvas, float scale, float trailingScale) {
         paint.setStyle(Paint.Style.STROKE);
         paint.setStrokeWidth(9);
         paint.setColor(0xff23343a);
         canvas.drawArc(innerArc, START, SWEEP, false, paint);
-        paint.setStrokeWidth(5);
-        paint.setColor(0xff386468);
+        paint.setStrokeWidth(7);
+        paint.setColor(CYAN);
         canvas.drawArc(arc, START, SWEEP, false, paint);
         paint.setColor(AMBER);
         float orange = orangeStart(scale);
         float red = redStart(scale);
-        float wide = (scale - LOW_MAX) / (HIGH_MAX - LOW_MAX);
+        float wide = Math.min(1, (scale - LOW_MAX) / (DialRange.MID - LOW_MAX));
         if (wide > 0) {
             paint.setStrokeWidth(3);
             paint.setColor(withOpacity(0xff62e39a, wide));
             canvas.drawArc(innerArc, angle(30, scale), SWEEP * 20 / scale, false, paint);
-            paint.setStrokeWidth(5);
+            paint.setStrokeWidth(7);
         }
         paint.setColor(AMBER);
         canvas.drawArc(arc, angle(orange, scale), SWEEP * (red - orange) / scale, false, paint);
         paint.setColor(0xfff46049);
         canvas.drawArc(arc, angle(red, scale), SWEEP * (scale - red) / scale, false, paint);
         paint.setStyle(Paint.Style.FILL);
+        float high = Math.max(0, (scale - DialRange.MID) / (HIGH_MAX - DialRange.MID));
         for (int mark = 0; mark <= scale; mark += 5) {
-            boolean shared = mark <= LOW_MAX && mark % 20 == 0;
-            float labelOpacity = shared ? 1 : mark <= LOW_MAX && mark % 10 == 0
-                    ? 1 - wide : mark % 20 == 0 ? wide : 0;
+            float labelOpacity = mark % 20 == 0 ? 1 : mark % 10 == 0 ? 1 - high : 0;
             float edge = mark <= LOW_MAX ? 1 : Math.min(1, (scale - mark) / 8);
-            if (scale == HIGH_MAX) edge = 1;
+            if (scale == DialRange.MID || scale == HIGH_MAX) edge = 1;
             float degrees = angle(mark, scale);
             double radians = Math.toRadians(degrees);
             int tickColor = mark >= red ? 0xfff46049 : mark >= orange ? AMBER
@@ -313,8 +346,15 @@ final class SpeedGauge extends View {
         if (wide > 0) text(canvas, "ECO 30–50", 150, 266, 11, withOpacity(0xff62e39a, wide));
     }
 
-    private static float orangeStart(float scale) { return 30 + (scale - LOW_MAX) * 70 / 80; }
-    private static float redStart(float scale) { return 45 + (scale - LOW_MAX) * 75 / 80; }
+    private static float orangeStart(float scale) {
+        return scale <= DialRange.MID ? 30 + (scale - LOW_MAX) * 25 / 30
+                : 55 + (scale - DialRange.MID) * 20 / 30;
+    }
+
+    private static float redStart(float scale) {
+        return scale <= DialRange.MID ? 45 + (scale - LOW_MAX) * 25 / 30
+                : 70 + (scale - DialRange.MID) * 25 / 30;
+    }
     private static int withOpacity(int color, float opacity) {
         return (color & 0x00ffffff) | (Math.round(opacity * 255) << 24);
     }

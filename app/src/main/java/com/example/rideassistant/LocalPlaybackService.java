@@ -86,6 +86,11 @@ public final class LocalPlaybackService extends Service {
             session.setCallback(new MediaSession.Callback() {
                 @Override public void onPlay() { play(); }
                 @Override public void onPause() { pause(); }
+                @Override public void onSeekTo(long position) {
+                    if (!ready) return;
+                    player.seekTo((int) Math.max(0, Math.min(position, player.getDuration())));
+                    publish(player.isPlaying() ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_PAUSED);
+                }
                 @Override public void onStop() { stopSelf(); }
             });
         }
@@ -161,7 +166,7 @@ public final class LocalPlaybackService extends Service {
         boolean playing = state == PlaybackState.STATE_PLAYING;
         long actions = PlaybackState.ACTION_STOP;
         if (ready) actions |= (playing ? PlaybackState.ACTION_PAUSE : PlaybackState.ACTION_PLAY)
-                | PlaybackState.ACTION_PLAY_PAUSE;
+                | PlaybackState.ACTION_PLAY_PAUSE | PlaybackState.ACTION_SEEK_TO;
         session.setPlaybackState(new PlaybackState.Builder().setActions(actions)
                 .setState(state, ready ? player.getCurrentPosition() : 0, playing ? 1 : 0,
                         SystemClock.elapsedRealtime()).build());
