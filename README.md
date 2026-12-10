@@ -1,8 +1,8 @@
 # Ride Assistant
 
-**[Explore the interactive app preview](https://mark48-50.github.io/ride-assistant/)**
+**[Open the interactive HTML app preview](https://mark48-50.github.io/ride-assistant/)** · [Preview source](docs/index.html)
 
-![Ride dashboard](screenshots/ride-dashboard.png)
+Explore the dashboard, ride data, and navigation layout in a browser. Preview values are simulated; GPS, music, and earbud controls require the Android app.
 
 Ride Assistant is a native Android dashboard for motorcycle riders. It brings GPS speed, trip history, petrol estimates, music controls, and supported Bluetooth earbud settings into one screen. The dark dashboard uses large speed digits, a real-time clock, and a slide control for starting and ending rides.
 
@@ -69,4 +69,5 @@ From the repository root, build a debug APK with Gradle 8.9:
 ```
 
 On Windows, run `gradlew.bat :app:assembleDebug -Pandroid.useAndroidX=true`. The APK is written to `app/build/outputs/apk/debug/app-debug.apk`. The `tests/` directory contains standalone calculation and motion checks plus an Android dashboard instrumentation probe.
+
 

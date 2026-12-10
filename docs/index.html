@@ -1,51 +1,50 @@
 <!doctype html>
 <html lang="en">
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Ride Assistant</title>
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#071314"><title>Ride Assistant — interactive preview</title>
 <style>
-body{margin:0;background:#0e1316;color:#f3f6fc;font:16px system-ui,sans-serif}
-main{max-width:1000px;margin:auto;padding:38px 20px}
-h1{font-size:clamp(2.6rem,7vw,5rem);margin:0;color:#30f2e4}
-p{color:#adbac7;line-height:1.6;max-width:630px}
-a{color:#30f2e4}
-.button{display:inline-block;background:#30f2e4;color:#101316;border-radius:30px;padding:13px 22px;font-weight:750;text-decoration:none;margin:8px 12px 8px 0}
-.tabs{display:flex;gap:8px;margin:40px 0 20px}
-button{background:#18252b;color:#adbac7;border:1px solid #386361;border-radius:22px;padding:12px 22px;font:inherit;cursor:pointer}
-button[aria-selected=true]{background:#30f2e4;color:#101316}
-.display{display:grid;grid-template-columns:minmax(260px,360px) 1fr;gap:28px;align-items:start}
-.phone{background:#05090b;border:8px solid #27353c;border-radius:36px;overflow:hidden;box-shadow:0 20px 70px #0009}
-.phone img{display:block;width:100%}
-.detail{padding:24px;background:#151b20;border:1px solid #354249;border-radius:18px}
-@media(max-width:700px){.display{grid-template-columns:1fr}.phone{max-width:380px}}
+:root{color-scheme:dark;--bg:#071314;--panel:#112024;--line:#355255;--aqua:#2ef0df;--muted:#abc0c1;--amber:#ffb254;--red:#ff6868}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(circle at 50% 5%,#193638,var(--bg) 55%);color:#f3fbfb;font:16px/1.4 system-ui,-apple-system,Segoe UI,sans-serif}
+button,a{font:inherit}button{cursor:pointer}button:focus-visible,a:focus-visible{outline:2px solid var(--amber);outline-offset:3px}a{color:var(--aqua)}
+main{max-width:850px;margin:auto;padding:25px 16px 60px}header{display:flex;justify-content:space-between;align-items:center;gap:12px}header b{letter-spacing:.07em}header b span{color:var(--aqua)}header a{border:1px solid var(--line);border-radius:20px;padding:9px 13px;text-decoration:none;font-size:.84rem}
+.intro{text-align:center;max-width:620px;margin:25px auto}.intro small{color:var(--aqua);font-weight:800;letter-spacing:.2em;text-transform:uppercase}.intro h1{font-size:clamp(2rem,6vw,3.5rem);margin:8px 0}.intro p,.note{color:var(--muted)}.note{text-align:center;font-size:.8rem}
+.phone{width:min(100%,420px);margin:18px auto;border:6px solid #2b4547;border-radius:38px;background:var(--bg);box-shadow:0 30px 80px #0009,0 0 60px #1defd019;overflow:hidden}.screen{padding:21px 18px 0}.top{display:flex;justify-content:space-between;align-items:center}.top h2{font-size:1.3rem;margin:0}.toggle{border:1px solid #437075;border-radius:24px;background:#183238;color:var(--aqua);padding:8px 12px;font-size:.77rem}.toggle[aria-pressed=false]{color:var(--muted)}.toggle i{display:inline-block;width:9px;height:9px;background:currentColor;border-radius:50%;margin-right:6px;box-shadow:0 0 8px currentColor}
+.dial{position:relative;width:100%;aspect-ratio:1;margin:5px auto 0}.dial svg{display:block;width:100%;height:100%}.dial path{fill:none;stroke-width:12;stroke-linecap:round}.dial text{fill:#f5ffff;text-anchor:middle;font-size:14px;font-weight:700}.needle{transform-origin:175px 175px;transition:transform .3s ease-out}.needle line{stroke:var(--aqua);stroke-width:4;stroke-linecap:round;filter:drop-shadow(0 0 7px #2ef0dfa0)}.needle circle{fill:#0b1d20;stroke:var(--aqua);stroke-width:3}.readout{position:absolute;top:48%;left:0;right:0;transform:translateY(-50%);text-align:center;color:var(--aqua);pointer-events:none}.readout strong{display:block;font-size:5rem;line-height:1;font-variant-numeric:tabular-nums;text-shadow:0 0 25px #2ef0df66}.time{text-align:center;font-size:1.25rem;margin:-11px 0 14px}
+.fuel,.stat,.card,.ride{border:1px solid var(--line);background:var(--panel);border-radius:16px}.fuel{display:grid;grid-template-columns:28px 1fr auto;align-items:center;gap:8px;padding:12px}.fuel .icon{font-size:1.4rem;color:var(--aqua)}.fuel strong,.fuel small{display:block}.fuel strong{font-size:.91rem}.fuel small{color:var(--muted);font-size:.72rem}.fuel button{background:transparent;color:var(--aqua);border:1px solid var(--aqua);border-radius:12px;padding:7px;font-size:.72rem}.meter{grid-column:2/4;height:6px;background:linear-gradient(90deg,var(--red) 0 13%,#263c40 13%);border-radius:5px;overflow:hidden}.meter i{display:block;background:var(--aqua);width:50%;height:100%}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin:12px 0}.stat{padding:10px 12px}.stat span{display:block;color:var(--muted);font-size:.74rem}.stat strong{font-variant-numeric:tabular-nums;font-size:1.1rem}.ride{width:100%;background:linear-gradient(90deg,#065950,#12b7a5);border-color:#68f5e7;padding:13px;color:white;font-weight:800;border-radius:28px}.ride.active{background:linear-gradient(90deg,#572b30,#bc4850);border-color:#ff858a}
+.card{padding:13px;margin-top:13px}.card h3{font-size:.9rem;margin:0 0 10px}.media{display:flex;align-items:center;gap:11px}.art{width:45px;height:45px;display:grid;place-items:center;background:#1d4548;color:var(--aqua);border-radius:10px;font-size:1.6rem}.media small,.buds small{display:block;color:var(--muted);font-size:.75rem}.progress{height:4px;background:#29464a;margin:12px 0;border-radius:4px}.progress i{display:block;width:32%;height:100%;background:var(--aqua)}.controls{display:flex;justify-content:center;gap:25px}.controls button{width:38px;height:38px;border:1px solid var(--line);border-radius:50%;background:#1b3539;color:var(--aqua)}.buds{display:flex;align-items:center;justify-content:space-between}.modes{display:flex;gap:5px;margin-top:10px}.modes button{flex:1;background:#193136;border:1px solid var(--line);border-radius:10px;color:var(--muted);padding:8px 2px;font-size:.67rem}.modes button:disabled{opacity:.6;cursor:not-allowed}
+.nav{display:grid;grid-template-columns:repeat(3,1fr);gap:3px;padding:10px;background:#0e1d20;margin-top:17px}.nav button{border:0;border-radius:10px;padding:10px 2px;color:var(--muted);background:transparent;font-size:.78rem}.nav button[aria-selected=true]{color:var(--aqua);background:#1b3b3c;font-weight:800}.other{min-height:625px}.other p{color:var(--muted)}.entry{display:flex;justify-content:space-between;padding:14px;margin:12px 0;border:1px solid var(--line);border-radius:14px;background:var(--panel)}.entry small{display:block;color:var(--muted)}.map{height:220px;display:grid;place-items:center;border:1px solid var(--line);border-radius:16px;background:repeating-linear-gradient(30deg,transparent 0 28px,#2ef0df12 29px 30px),#102024;color:var(--aqua)}[hidden]{display:none!important}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style>
-<main>
-<h1>Ride Assistant</h1>
-<p>GPS rides, speed, trip history, fuel estimates and music controls in one motorcycle dashboard.</p>
-<a class="button" href="https://github.com/mark48-50/ride-assistant/releases/tag/v0.7.0">Download Android app</a>
-<a href="https://github.com/mark48-50/ride-assistant">View source</a>
-<div class="tabs" role="tablist" aria-label="App screens">
-<button role="tab" aria-selected="true" data-screen="ride">Ride</button>
-<button role="tab" aria-selected="false" data-screen="navigation">Navigation</button>
-</div>
-<div class="display">
-<div class="phone"><img id="screen" src="screenshots/ride-dashboard.png" alt="Ride Assistant dashboard"></div>
-<div class="detail"><h2 id="heading">Ride dashboard</h2><p id="description">Check live GPS speed, duration, distance, average and top speed. Slide to begin a ride. Music, fuel and earbud controls are below the dial.</p></div>
-</div>
-</main>
+</head>
+<body><main>
+<header><b>RIDE <span>ASSISTANT</span></b><a href="https://github.com/mark48-50/ride-assistant/releases/latest">Download APK ↗</a></header>
+<div class="intro"><small>Interactive interface preview</small><h1>Everything in riding range.</h1><p>Explore the dashboard and ride data. This preview uses simulated values; GPS, music, and earbuds work in the Android app.</p></div>
+<p class="note">Demo controls change the preview only.</p>
+<div class="phone" aria-label="Ride Assistant interface preview">
+<section class="screen" id="ride"><div class="top"><h2>Ride Assistant</h2><button class="toggle" id="adaptive" aria-pressed="true"><i></i>Adaptive</button></div>
+<div class="dial"><svg viewBox="0 0 350 350" role="img" aria-label="Speedometer"><path d="M50 260 A142 142 0 1 1 300 260" stroke="#254248"/><path d="M165 34 A142 142 0 0 1 260 65" stroke="#ffb254"/><path d="M260 65 A142 142 0 0 1 300 260" stroke="#ff6868"/><text x="50" y="278">0</text><text x="82" y="151">10</text><text x="130" y="68">20</text><text x="175" y="31">30</text><text x="225" y="68">40</text><text x="275" y="151">50</text><text x="300" y="278" id="max">60</text><g class="needle" id="needle"><line x1="175" y1="175" x2="58" y2="254"/><circle cx="175" cy="175" r="9"/></g></svg><div class="readout"><strong id="speed">0</strong>km/h</div></div>
+<div class="time" id="clock">--:--</div>
+<div class="fuel"><div class="icon" aria-hidden="true">⛽</div><div><strong>4.5 / 9 L</strong><small>250 km remaining · Est. 5 days</small></div><button id="refill">Log refill</button><div class="meter" aria-label="Fuel 50 percent"><i></i></div></div>
+<div class="stats"><div class="stat"><span>Duration</span><strong id="duration">00:00:00</strong></div><div class="stat"><span>Distance</span><strong id="distance">0.00 km</strong></div><div class="stat"><span>Average speed</span><strong id="average">0.0 km/h</strong></div><div class="stat"><span>Top speed</span><strong id="top">0.0 km/h</strong></div></div>
+<button class="ride" id="ride-action">➜ &nbsp; Start ride demo</button>
+<div class="card"><h3>Now playing</h3><div class="media"><div class="art">♫</div><div><strong>Your music</strong><small>Follow active player</small></div></div><div class="progress"><i></i></div><div class="controls"><button aria-label="Previous track">⏮</button><button id="play" aria-label="Play">▶</button><button aria-label="Next track">⏭</button></div></div>
+<div class="card"><div class="buds"><div><h3 style="margin:0">Earbud modes</h3><small>Connect supported earbuds</small></div><button class="toggle" disabled><i></i>Auto</button></div><div class="modes"><button disabled>Noise cancellation</button><button disabled>Normal</button><button disabled>Transparency</button></div></div></section>
+<section class="screen other" id="data" hidden><h2>Ride Data</h2><p>Completed rides, fuel estimates, and routes are saved in the Android app.</p><div class="entry"><div><b>Sample ride 2</b><small>Demo data</small></div><div><b>12.40 km</b><small>Top 55.0 km/h</small></div></div><div class="entry"><div><b>Sample ride 1</b><small>Demo data</small></div><div><b>8.20 km</b><small>Top 42.0 km/h</small></div></div><h3>GPS route</h3><div class="map">◉ ───────── ◉<br>Sample route area</div></section>
+<section class="screen other" id="navigation" hidden><h2>Navigation</h2><p>Turn-by-turn navigation is coming soon.</p><div class="map">Navigation preview</div></section>
+<nav class="nav" aria-label="Preview sections"><button data-tab="ride" aria-selected="true">◉ Ride</button><button data-tab="data" aria-selected="false">▥ Ride Data</button><button data-tab="navigation" aria-selected="false">⌖ Navigation</button></nav>
+</div></main>
 <script>
-const screens={
- ride:{image:"screenshots/ride-dashboard.png",alt:"Ride Assistant dashboard",heading:"Ride dashboard",description:"Check live GPS speed, duration, distance, average and top speed. Slide to begin a ride. Music, fuel and earbud controls are below the dial."},
- navigation:{image:"screenshots/navigation-preview.png",alt:"Navigation preview",heading:"Navigation",description:"A dedicated Navigation tab is in place. Directions are coming soon."}
-};
-document.querySelectorAll("[role=tab]").forEach(button=>button.addEventListener("click",()=>{
- document.querySelectorAll("[role=tab]").forEach(tab=>tab.setAttribute("aria-selected",String(tab===button)));
- const screen=screens[button.dataset.screen];
- document.querySelector("#screen").src=screen.image;
- document.querySelector("#screen").alt=screen.alt;
- document.querySelector("#heading").textContent=screen.heading;
- document.querySelector("#description").textContent=screen.description;
-}));
-</script>
-</html>
+const $=s=>document.querySelector(s);let riding=false,playing=false,speed=0,elapsed=0,distance=0,peak=0;
+function clock(){$('#clock').textContent=new Intl.DateTimeFormat('en-IN',{hour:'numeric',minute:'2-digit'}).format(new Date())}clock();setInterval(clock,30000);
+document.querySelectorAll('[data-tab]').forEach(button=>button.addEventListener('click',()=>{let key=button.dataset.tab;document.querySelectorAll('[data-tab]').forEach(tab=>tab.setAttribute('aria-selected',String(tab===button)));['ride','data','navigation'].forEach(name=>$('#'+name).hidden=name!==key)}));
+$('#adaptive').addEventListener('click',()=>{let on=$('#adaptive').getAttribute('aria-pressed')!=='true';$('#adaptive').setAttribute('aria-pressed',String(on));$('#max').textContent=on?'60':'120';render()});
+$('#ride-action').addEventListener('click',()=>{riding=!riding;$('#ride-action').classList.toggle('active',riding);$('#ride-action').textContent=riding?'←  End ride demo':'➜  Start ride demo';speed=0;if(riding){elapsed=0;distance=0;peak=0}render()});
+$('#play').addEventListener('click',()=>{playing=!playing;$('#play').textContent=playing?'Ⅱ':'▶';$('#play').setAttribute('aria-label',playing?'Pause':'Play')});
+$('#refill').addEventListener('click',()=>alert('Log a refill in the Android app. This is a visual preview.'));
+function render(){let max=$('#adaptive').getAttribute('aria-pressed')==='true'?60:120;$('#needle').style.transform='rotate('+Math.min(speed/max,1)*248+'deg)';$('#speed').textContent=Math.round(speed);$('#duration').textContent=new Date(elapsed*1000).toISOString().slice(11,19);$('#distance').textContent=distance.toFixed(2)+' km';$('#average').textContent=(elapsed?distance/(elapsed/3600):0).toFixed(1)+' km/h';$('#top').textContent=peak.toFixed(1)+' km/h'}
+setInterval(()=>{if(!riding)return;elapsed++;speed+=(Math.max(0,32+Math.sin(elapsed/4)*19)-speed)*.28;distance+=speed/3600;peak=Math.max(peak,speed);render()},1000);render();
+</script></body></html>
+
 
