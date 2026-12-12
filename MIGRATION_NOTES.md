@@ -52,3 +52,51 @@ Notes:
 - `gradle.properties` is no longer ignored and is committed.
 - Compose and Profile Installer dependencies are scoped to the debug shell so the release manifest and dependency set stay comparable. Phase 5 moves Compose into `implementation`.
 - The tracked-file preview before commit contained no APK, SDK, JDK, log or media file.
+
+## Phase 2 gate report (pure logic in `domain/`)
+
+Ported by hand into `app/src/main/java/com/example/rideassistant/domain/`: `SpeedPolicy`, `DialRange`, `DialMotion`, `SpeedForecast`, `FuelEstimate`, `RouteSegments`, `MotionTrail`, `GlassMotion`, `IconConfig`, plus two new composite models. `RideSession` holds the per-fix logic of `SpeedService.onLocationChanged`. `GaugeMotionModel` holds the motion state of `SpeedGauge` (`setSpeed`, `enqueueFix`, `trackFrame`, startup sweep, reset, reduced motion). The Java sources are untouched and still compile.
+
+| # | Check | Result |
+|---|---|---|
+| 1 | Ported tests | The six Java tests are ported with every original case kept (`DialMotionTest`, `SmallLogicTest` covering DialRange, SpeedPolicy, FuelEstimate, MotionTrail, RouteSegments). 74 JUnit tests in total, 0 failures |
+| 1 | Golden differential | `GoldenMasterTest` replays `tests/golden/fixes.csv` through `RideSession` and `GaugeMotionModel` and compares `ride-trace.txt` (174 lines), `gauge-trace.txt` (2,197 lines) and `summary.txt` **line for line, exact text**, which is stricter than the one-ULP allowance. Both scenarios pass: the main run (166 accepted, 6 rejected) and the `compat` run (30 accepted) |
+| 2 | No Android in `domain/` | `DomainPurityTest` scans the package and passes. Line coverage of `domain/` is 100% (458 of 458). Branch coverage is 96.2% (329 of 342). The 13 missed branches are short-circuit combinations inside compound conditions (for example `musicActive` false at the stop-pause check) and branches generated for data-class `equals`. None is an untested rule |
+| 3 | Java suite and fixtures | `tests\run-java-baseline.ps1` passes, all four golden fixtures match, `git diff --stat -- tests/golden` is empty. The only addition is the new folder `tests/golden/compat/` (see below) |
+| 3 | Build | Clean `assembleDebug`, `assembleRelease`, `assembleBenchmark`, `testDebugUnitTest`, `:benchmark:assemble` pass with checksums enforced (exit 0). The merged release manifest is still identical to the Java baseline. Checksum tamper test still fails the build |
+| 3 | Lint | Unchanged at 6 errors and 37 warnings, all in the old Java code. No finding in `domain/` or the tests |
+
+### Extra proof beyond the gate
+
+- **Live Java-vs-Kotlin parity** (`JavaParityTest`, package `com.example.rideassistant`). The old Java classes are still in the module, so each pure class is run side by side with its Kotlin port on seeded random input, comparing **raw bits**, not tolerances: 400 random DialMotion scenarios (60 steps each, all three `retarget` overloads, `clear`), 60,000 `SpeedForecast` pairs, 60,000 `FuelEstimate` sweeps over every function, 100,000 `GlassMotion` values, 300 MotionTrail runs, 500 SpeedPolicy and 500 DialRange scenarios with boundary speeds and gaps, 3,000 RouteSegments arrays. All identical. **Delete this test together with the Java classes in Phase 6.**
+- **Mutation check.** Three deliberate edits to the Kotlin were each caught: the DialMotion braking slope (3 tests failed, including both golden scenarios), the fuel acceleration coefficient (3 failed) and the 5,000 ms contiguity limit changed to 5,001. The last one is **not** caught by the golden run, whose gaps are exactly 5,000 and 7,000 ms, so the boundary test `aGapOfExactlyFiveSecondsIsIntegratedAndOneMillisecondMoreIsNot` is what protects it. All three were reverted and the suite re-run green.
+- **Boundary tests** for `RideSession` (29 cases): speed accuracy 2.0 accepted and 2.01 rejected, arrival delay 3,000 accepted and 3,001 stale, duplicate and older timestamps, before-armed, contiguity at 5,000 and 5,001 ms, dial continuity at 2,000 and 2,001 ms, route spacing at 1,999 and 2,000 ms, accuracy at 30 and 30.01 m, no route before movement, route encoding, first-motion integrates nothing, pause once per stop and only after 5 s and only if moving, an invalid fix mid-stop not restarting the countdown, volume once per band and never at a stop, no music or no headphones, earbud single-flight and 5 s retry throttle, manual override and close, pending earbud mode, summary duration.
+
+### Parity traps handled (so the next phase does not rediscover them)
+
+- Kotlin `Float`/`Double` promotions copy the Java source exactly. Example: `GlassMotion` multiplies in `Float` (`11 * time`, `-9 * time`) and only then widens for `Math.exp`/`cos`/`sin`. `DialMotion` computes `target - from` in `Float` and then widens.
+- `Math.round` is `java.lang.Math.round` (ties up). `kotlin.math.round` was not used.
+- `Float.compare` is used for the repeat-target check, so `NaN` equals `NaN` and `-0.0` differs from `0.0`.
+- `Long` integer division is kept: `fixIntervalMs * 170 / 100`, `(fixIntervalMs * 2 + interval) / 3`.
+- `lastFix == 0` and `lastRoutePoint < 0` remain the "no previous fix" sentinels, as in Java. First earbud request therefore cannot fire before `now >= 5000` ms of elapsed time.
+
+### Design decisions
+
+- `RideSession.onFix(fix, environment)` returns a `FixResult` with an immutable `RideSnapshot`, a `FixDecision` (target, pending band, can-apply) and an ordered list of `Effect`s: `MovingStarted`, `SegmentIntegrated`, `RoutePointAdded`, `SpeedObserved`, `HeadphonesDisconnected`, `MusicInactive`, `PauseAtStop`, `ApplyVolume`, `RequestBudsMode`, `StatusChanged`. The order is the order the Java service performed the calls. The service becomes a plain executor in Phase 4.
+- The earbud acknowledgement is an input: after `RequestBudsMode`, call `onBudsResult(band, acknowledged, message, manualOverride)`. The golden test acknowledges immediately, as the Java harness did.
+- The session never reads the platform. Headphones, music, earbud connection, manual override and the acknowledged earbud mode arrive in `Environment`. Staleness uses the `Fix.arrivalMs` supplied by the caller. `Clock` supplies wall time at first movement and the current time for the summary.
+- Dropped on purpose: the `DialRange.KEY` storage key (data layer, Phase 3), and the platform drawable fallback of `IconConfig` (UI layer, Phase 5, keyed by the enum). `FuelEstimate` keeps its Java overloads.
+- Not in `RideSession` because they touch storage or the OS: `FuelTracking.recordSegment`/`checkReminder` (the `SegmentIntegrated` effect carries distance and litres for Phase 3), `RideHistory.append` (`summary()` carries the totals), notification, audio and Bluetooth calls.
+- The range-change animation (460 ms ValueAnimator) and the needle/scale trails stay in the UI layer in Phase 5. `MotionTrail` is ported and ready.
+
+### Changes outside `domain/`
+
+- `tests/golden/compat/` (four files) is new. It was generated by the unmodified Java harness (`GoldenMasterHarness <dir> compat`) and checked for determinism by running it twice. It is the second differential case. It is not part of `run-java-baseline.ps1`, so nothing guards it against accidental change except the Kotlin test itself.
+- `app/build.gradle.kts`: JUnit, `testOptions` system properties for the fixture path, `enableUnitTestCoverage` on debug, and `implementation(compose.runtime)` (see next point). `gradle/verification-metadata.xml` gained checksums for the test and coverage dependencies.
+- **Compose runtime is now on the release classpath.** The Compose compiler plugin runs on every Kotlin file in every variant and fails without the runtime ("none could be found") even for files that use no Compose. Codex's Phase 1 scoped all Compose to debug, which broke the first release build once `domain/` entered `main`. The runtime alone is now an `implementation` dependency, the rest of Compose stays debug-only until Phase 5. Cost: unshrunk release APK 2,816,947 to 3,684,382 bytes (benchmark 2,825,199 to 3,692,634), against the Java signed release 3,458,755. R8 in Phase 6 is expected to shrink this. The release manifest is unchanged.
+
+### Not verified
+
+- The golden master is a transcription of the Java service and gauge, not the real classes on a device. Real `SpeedService` behaviour with the Kotlin session is checked in Phase 4 (replay on the phone).
+- `GaugeMotionModel` frame timing on a real display is a Phase 5 measurement.
+- Fixture latitude and longitude are stored with 7 decimals. The 61 encoded route points still match exactly, but a future fixture with a coordinate within 0.005 of a rounding boundary could differ. Not a problem with the current fixtures.

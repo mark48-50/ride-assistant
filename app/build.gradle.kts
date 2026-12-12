@@ -21,6 +21,7 @@ android {
         debug {
             applicationIdSuffix = ".kmig"
             versionNameSuffix = "-kmig"
+            enableUnitTestCoverage = true
         }
         release {
             isDebuggable = false
@@ -35,6 +36,14 @@ android {
     }
 
     buildFeatures { compose = true }
+
+    testOptions {
+        unitTests.all {
+            // The golden-master fixtures live at the repository root, not in the module.
+            it.systemProperty("golden.dir", rootProject.file("tests/golden").absolutePath)
+            it.systemProperty("project.dir", projectDir.absolutePath)
+        }
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -51,6 +60,12 @@ androidComponents.finalizeDsl { extension ->
 }
 
 dependencies {
+    // The Compose compiler plugin runs on every Kotlin file in every variant and refuses to
+    // compile without the runtime on the classpath, even for files that use no Compose (the
+    // pure domain code). The rest of Compose stays debug-only until Phase 5.
+    implementation(platform(libs.compose.bom))
+    implementation(libs.compose.runtime)
+
     debugImplementation(platform(libs.compose.bom))
     debugImplementation(libs.compose.ui)
     debugImplementation(libs.compose.material3)
@@ -58,4 +73,6 @@ dependencies {
     debugImplementation(libs.lifecycle.runtime.compose)
     debugImplementation(libs.profileinstaller)
     implementation(libs.lottie.views)
+
+    testImplementation(libs.junit)
 }
