@@ -48,9 +48,12 @@ class CheckpointRecorderTest {
         assertTrue(!session.running)
         session.publish(snap(1.0)); session.publish(snap(2.0))
         assertEquals(2.0, session.snapshot.value!!.distanceKm, 0.0)
+        assertTrue("armed is explicit, not implied by a snapshot", !session.running)
+        session.arm()
         assertTrue(session.running)
         session.clear()
         assertNull(session.snapshot.value)
+        assertTrue(!session.running)
     }
 
     @Test

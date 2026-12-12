@@ -19,14 +19,23 @@ class RideSessionRepository {
     private val state = MutableStateFlow<RideSnapshot?>(null)
     val snapshot: StateFlow<RideSnapshot?> = state.asStateFlow()
 
-    /** True while a ride is armed. Replaces `SpeedService.hasRunningSession()`. */
-    val running: Boolean get() = state.value != null
+    @Volatile
+    private var armed = false
+
+    /** True from arming until the ride ends, even before the first fix. Replaces `SpeedService.hasRunningSession()`. */
+    val running: Boolean get() = armed
+
+    fun arm() {
+        armed = true
+    }
 
     fun publish(snapshot: RideSnapshot) {
         state.value = snapshot
     }
 
+    /** The ride ended: no longer armed, no live snapshot. */
     fun clear() {
+        armed = false
         state.value = null
     }
 }

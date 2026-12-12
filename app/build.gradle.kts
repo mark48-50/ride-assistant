@@ -20,6 +20,18 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    // The golden-fixture replay exists only in these two build types, never in release.
+    sourceSets {
+        getByName("debug") {
+            kotlin.directories.add("src/replay/java")
+            assets.directories.add("$rootDir/tests/golden")
+        }
+        maybeCreate("benchmark").apply {
+            kotlin.directories.add("src/replay/java")
+            assets.directories.add("$rootDir/tests/golden")
+        }
+    }
+
     buildTypes {
         debug {
             applicationIdSuffix = ".kmig"
@@ -90,6 +102,8 @@ dependencies {
     implementation(libs.tink)
     implementation(libs.sqlcipher)
     implementation(libs.sqlite)
+    implementation(libs.media3.exoplayer)
+    implementation(libs.media3.session)
 
     testImplementation(libs.junit)
     testImplementation(libs.coroutines.test)

@@ -132,3 +132,46 @@ Ported by hand into `app/src/main/java/com/example/rideassistant/domain/`: `Spee
 - Debug APK grew to 24.8 MB (four-ABI SQLCipher + Compose debug); R8/ABI filtering is Phase 6.
 - The kill test replays synthetic fixes, not the golden trace, and tests a kill of the instrumented process; a kill during the exact moment of a disk write is covered by the transaction-rollback tests rather than by timing.
 - Real-app 0.8.2 (`com.example.rideassistant`) untouched.
+
+## Phase 4 gate report (services, Bluetooth, media)
+
+**Result: PASS with one gate item skipped by the owner.** Clean strict build of debug, release, benchmark and `:benchmark:assemble` succeeded; 147 JVM tests pass (107 earlier + 40 new); 4 service tests pass on the POCO M7 against the `.kmig` package only; `tests/golden/` unchanged. The real app 0.8.2 was never touched.
+
+### What was built
+- `bluetooth/T200Protocol` (frames, `awaitReply`, name rule), `T200Controller` (Mutex, 8 s watchdog that closes the socket on timeout AND on caller cancellation, always closes), `RfcommTransport`/`RfcommChannel` interfaces, `BluetoothAudio` (A2DP/HEADSET proxies as a `callbackFlow`, no static fields, secure RFCOMM only, no names or addresses logged). Device must be name-matched AND bonded.
+- `media/RideAudioMachine` (pure port of `RideAudio`, all timers kept: 150 ms, 250 ms, 3 000 ms, 120 000 ms, 3 000 ms moving freshness, 2 500/750 ms attempts, 230 ms ramp) behind `PlayerHandle`, `AudioTimers`, `RideAudioEnv`; `RideAudio` (Android glue), `AndroidPlayer`, `Transport`, `MusicPlayer` (16 packages, session flow, local session appended), `MusicAccessService` (empty listener, commented why), `ArtworkGuard`/`ArtworkFetcher`, `AudioUri`.
+- `service/SpeedService` (thin shell, `START_NOT_STICKY`, ride-id check, `FLAG_IMMUTABLE`, stops itself with no ride armed), `RideEngine` (runs `RideSession`, carries out effects in order), `LocationSource` + `PlatformLocationSource` (GPS_PROVIDER, 500 ms, 0 m, on a `ride-gps` HandlerThread), single `ride-engine` thread, `LocalPlaybackService` (Media3 `MediaSessionService` + ExoPlayer, `content://` only, persistable grant requested, foreground type mediaPlayback), `notification/RideNotification` (same XML `RemoteViews`, built from `RideSnapshot`, 1 s refresh only while visible).
+- Ride finalisation on stop: `recorder.stop()` + `RideRepository.finalizeRide` + latest totals, bounded at 2 s, before `stopForeground`. On timeout the checkpoint stays and is recovered at next launch (logged).
+- `RideSessionRepository.running` is now an explicit armed flag (was "snapshot exists"). The service also recovers an interrupted earlier ride before arming, so a new checkpoint cannot overwrite it.
+- If the encrypted store cannot open, the ride still runs (no saving) rather than refusing to start.
+
+### Gate evidence
+1. Replay through the real service on the phone (`ServiceReplayTest`, debug `.kmig`): the scripted-device effects (MOVING_SINCE, PAUSE_AT_STOP, VOLUME, BUDS_MODE with times) equal the `events:` list of `tests/golden/summary.txt` exactly (18 events, 8x speed); the ride was saved (1 ride, checkpoint gone, distance 1.3289 km). Replay is injected only by instrumentation through `ServiceOverrides`; no exported component.
+2. Unit tests pass: T200 (byte-exact frames, valid/garbage/truncated/oversized/wrong-sequence replies, short length, ack rule, timeout closes socket, caller cancel closes socket, stale request cancelled before and after the handshake, one command at a time, unbonded spoof refused), RideAudio state machine (14 cases incl. 120 s window, 3 s confirmation, fade from 0, key retry, track change / destroyed / headphones gone / rider control clear, other player playing, rider volume change), artwork guard (private, loopback, link-local, multicast, CGNAT, v6 unique-local, v4-mapped; https only; image type; 1 MiB cap; DNS change refused; no redirects), `content://`-only URI rule, player selection.
+3. Stale intent and no-ride: on the phone, a control intent with no ride armed made the service stop itself; one with a wrong ride id was ignored and the ride continued.
+4. Threads: `ride-gps` and `ride-engine` seen in the app's thread list (`/proc/self/task` inside the test and `ps -T` from the host) while the service ran; the foreground notification (id 9, channel `gps_ride_priority`, FOREGROUND_SERVICE flag) was confirmed with `dumpsys notification`.
+5. `tests/golden/` unchanged. Release dex contains no `ReplayLocationSource` and no golden assets; the 17 "Replay" strings in release are library names (Media3 ReplayGain, coroutines `replayCache`).
+
+### NOT verified
+- **Five minutes with the screen off (gate item 3): skipped at the owner's request.** A 7-minute attempt showed the screen asleep and the service alive, but the test failed on an event-count assumption of mine (later loops start already moving), so it proves nothing. Needs a real ride with the screen locked.
+- Artwork DNS rebinding: `HttpURLConnection` cannot pin the resolved address. The guard resolves before and after connecting and requires an overlap, plus https-only, no redirects, image type, 1 MiB cap; a connect-time pin is not possible without a different HTTP client.
+- Local playback (Media3) compiles and is registered but was not played on the device.
+- Real earbuds (T200 frames, ANC modes), real media-key resume, real GPS fixes: no hardware exercise here.
+
+### Hardware checklist (Appendix D style)
+| Item | Status |
+|---|---|
+| Golden effect list through the real service | device-verified |
+| T200 frame bytes and reply parsing | automated |
+| Bonded-only earbud selection | automated |
+| Pause at stop / resume / fade decisions | automated (fake player) |
+| Real earbud mode switch | needs owner |
+| Real music app pause/resume | needs owner |
+| Real GPS fixes on `ride-gps` | needs owner (thread exists, no outdoor fixes) |
+| Screen-off 5 min | needs owner |
+| Local audio file playback | needs owner |
+| Notification media buttons | needs owner |
+
+### Notes
+- Java `SpeedService`, `RideAudio`, etc. remain in `main` and in the release manifest until Phase 6; the Kotlin services are registered in the debug manifest only, with `RideApplication` as the debug application class.
+- Phone state: `.kmig` and `.kmig.test` installed; runtime permissions granted to `.kmig` only.
