@@ -38,6 +38,7 @@ import com.example.rideassistant.ui.FuelUi
 import com.example.rideassistant.ui.parseNumber
 import com.example.rideassistant.ui.printable
 import com.example.rideassistant.ui.theme.RideColors
+import com.example.rideassistant.ui.theme.currentLocale
 import com.example.rideassistant.ui.theme.RideText
 import java.util.Locale
 
@@ -166,7 +167,7 @@ fun RefillSheet(
         RideField("Remind me at (km left)", alertText, { alertText = it; alertError = null }, placeholder = "30", error = alertError)
         Row(Modifier.padding(top = 12.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             BasicText("Fuel added", Modifier.weight(1f), style = RideText.body(16, RideColors.SheetMuted))
-            BasicText(if (valid) String.format(Locale.getDefault(), "%.2f L", fuel) else "— L", style = RideText.body(21, bold = true))
+            BasicText(if (valid) String.format(currentLocale(), "%.2f L", fuel) else "— L", style = RideText.body(21, bold = true))
         }
         RideButton("Save refill", Modifier.padding(top = 14.dp), primary = true, enabled = valid) {
             val alert = parseNumber(alertText)

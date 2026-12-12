@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.compose.compiler)
@@ -34,6 +36,19 @@ android {
         }
     }
 
+    signingConfigs {
+        val keystoreFile = rootProject.file("keystore.properties")
+        if (keystoreFile.exists()) {
+            create("release") {
+                val props = Properties().apply { keystoreFile.inputStream().use { load(it) } }
+                storeFile = rootProject.file(props.getProperty("storeFile"))
+                storePassword = props.getProperty("storePassword")
+                keyAlias = props.getProperty("keyAlias")
+                keyPassword = props.getProperty("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         debug {
             applicationIdSuffix = ".kmig"
@@ -42,6 +57,12 @@ android {
         }
         release {
             isDebuggable = false
+            // R8 in full mode (the only mode in this AGP), with resource shrinking.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            // Signing comes from an untracked keystore.properties, if one exists. Never from the repo.
+            signingConfig = signingConfigs.findByName("release")
         }
         create("benchmark") {
             initWith(getByName("release"))
@@ -49,6 +70,11 @@ android {
             applicationIdSuffix = ".kmigb"
             isDebuggable = false
             matchingFallbacks += "release"
+            // Only when instrumented tests run against this build (-PtestBuild=benchmark): the test
+            // harness needs the app classes and androidx.test unrenamed. Library code is still
+            // minified, which is where R8 breakage shows. The plain benchmark and release builds
+            // do not use this file.
+            if (findProperty("testBuild") == "benchmark") proguardFiles("proguard-test-rules.pro")
         }
     }
 

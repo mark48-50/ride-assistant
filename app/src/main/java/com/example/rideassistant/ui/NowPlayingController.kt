@@ -9,9 +9,11 @@ import android.media.session.MediaController
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import android.net.Uri
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.provider.Settings
 import android.view.KeyEvent
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.ImageBitmap
@@ -62,7 +64,11 @@ data class NowPlayingUi(
 object MusicAccess {
     fun granted(context: Context): Boolean {
         val component = ComponentName(context, MusicAccessService::class.java)
-        return context.getSystemService(NotificationManager::class.java).isNotificationListenerAccessGranted(component)
+        if (Build.VERSION.SDK_INT >= 27) {
+            return context.getSystemService(NotificationManager::class.java).isNotificationListenerAccessGranted(component)
+        }
+        val enabled = Settings.Secure.getString(context.contentResolver, "enabled_notification_listeners") ?: return false
+        return enabled.split(":").any { ComponentName.unflattenFromString(it) == component }
     }
 }
 
@@ -250,19 +256,39 @@ class NowPlayingController(
         if (uri == null) return
         artwork = scope.launch(Dispatchers.IO) {
             val bitmap = try {
-                val source = when (uri.scheme) {
-                    "content", "android.resource" -> ImageDecoder.createSource(context.contentResolver, uri)
-                    "https" -> fetcher.fetch(uri.toString())?.let { ImageDecoder.createSource(ByteBuffer.wrap(it)) }
-                    else -> null
-                } ?: return@launch
                 val size = (112 * context.resources.displayMetrics.density).toInt()
-                ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
-                    val longest = Math.max(info.size.width, info.size.height)
-                    decoder.setTargetSampleSize(Math.max(1, longest / size))
-                }
+                decodeArtwork(uri, size)
             } catch (_: IOException) { return@launch } catch (_: IllegalArgumentException) { return@launch } catch (_: SecurityException) { return@launch }
+            if (bitmap == null) return@launch
             withContext(Dispatchers.Main) { state.value = state.value.copy(artwork = bitmap.asImageBitmap()) }
         }
+    }
+
+    /** Decodes artwork from a content, resource or https uri, scaled to about [size] pixels. Null when it cannot be read. */
+    private fun decodeArtwork(uri: Uri, size: Int): android.graphics.Bitmap? {
+        if (Build.VERSION.SDK_INT >= 28) {
+            val source = when (uri.scheme) {
+                "content", "android.resource" -> ImageDecoder.createSource(context.contentResolver, uri)
+                "https" -> fetcher.fetch(uri.toString())?.let { ImageDecoder.createSource(ByteBuffer.wrap(it)) }
+                else -> null
+            } ?: return null
+            return ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+                val longest = Math.max(info.size.width, info.size.height)
+                decoder.setTargetSampleSize(Math.max(1, longest / size))
+            }
+        }
+        // Android 8.0 and 8.1 have no ImageDecoder: read the bytes, then sample down.
+        val bytes = when (uri.scheme) {
+            "content", "android.resource" -> context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+            "https" -> fetcher.fetch(uri.toString())
+            else -> null
+        } ?: return null
+        val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        val options = android.graphics.BitmapFactory.Options().apply {
+            inSampleSize = Math.max(1, Math.max(bounds.outWidth, bounds.outHeight) / size)
+        }
+        return android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
     }
 
     private fun open(url: String, timeoutMs: Int): ArtworkResponse {

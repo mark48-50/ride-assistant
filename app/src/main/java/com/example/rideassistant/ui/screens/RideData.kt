@@ -46,6 +46,7 @@ import com.example.rideassistant.ui.components.AnimatedIcon
 import com.example.rideassistant.ui.components.RideButton
 import com.example.rideassistant.ui.components.ThemedDialog
 import com.example.rideassistant.ui.theme.RideColors
+import com.example.rideassistant.ui.theme.currentLocale
 import com.example.rideassistant.ui.theme.RideText
 import com.example.rideassistant.ui.theme.motionAllowed
 import java.text.SimpleDateFormat
@@ -155,8 +156,8 @@ private fun RideRow(ride: RideItem, is24Hour: Boolean, animate: Boolean, onOpen:
     val progress = remember { Animatable(if (animate && motionAllowed()) 0f else 1f) }
     LaunchedEffect(Unit) { if (progress.value < 1f) progress.animateTo(1f, tween(220, easing = Decelerate)) }
     val date = Date(ride.startMs)
-    val day = SimpleDateFormat("d MMM\nyyyy", Locale.getDefault()).format(date)
-    val time = SimpleDateFormat(if (is24Hour) "HH:mm" else "h:mm a", Locale.getDefault()).format(date)
+    val day = SimpleDateFormat("d MMM\nyyyy", currentLocale()).format(date)
+    val time = SimpleDateFormat(if (is24Hour) "HH:mm" else "h:mm a", currentLocale()).format(date)
     Row(
         Modifier
             .fillMaxWidth()
@@ -171,7 +172,7 @@ private fun RideRow(ride: RideItem, is24Hour: Boolean, animate: Boolean, onOpen:
         }
         Column(Modifier.weight(1f).padding(start = 8.dp)) {
             BasicText("Ride ${ride.number} · $time", style = RideText.body(15, RideColors.Muted))
-            BasicText(String.format(Locale.getDefault(), "%.2f km", ride.distanceKm), style = RideText.body(18, bold = true))
+            BasicText(String.format(currentLocale(), "%.2f km", ride.distanceKm), style = RideText.body(18, bold = true))
         }
         Box(
             Modifier

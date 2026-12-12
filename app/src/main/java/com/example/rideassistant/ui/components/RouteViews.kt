@@ -1,12 +1,10 @@
 package com.example.rideassistant.ui.components
 
-import android.annotation.SuppressLint
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.view.MotionEvent
 import android.webkit.WebView
-import android.webkit.WebViewClient
 import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -117,6 +115,9 @@ fun RouteCanvas(route: PreparedRoute, average: Double, modifier: Modifier = Modi
     }) { }
 }
 
+private fun versionName(context: Context): String =
+    try { context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "0" } catch (_: Exception) { "0" }
+
 /** True when the phone has a validated internet connection, so the street map is worth loading. */
 fun streetMapAvailable(context: Context): Boolean {
     val manager = context.getSystemService(ConnectivityManager::class.java) ?: return false
@@ -126,14 +127,9 @@ fun streetMapAvailable(context: Context): Boolean {
         caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
 }
 
-private const val MAP_BASE = "https://mark48-50.github.io/ride-assistant/"
-private const val MAP_AGENT = "RideAssistant/0.8.2 (Android; https://github.com/mark48-50/ride-assistant) "
-
 /**
- * Online OpenStreetMap layer. Phase 6 locks the WebView down further (no file access, no
- * navigation away, no mixed content); the page is built off the main thread.
+ * Online OpenStreetMap layer. The WebView is locked down by [StreetMapPolicy]; the page is built off the main thread.
  */
-@SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun StreetMap(route: PreparedRoute, average: Double, onUnavailable: () -> Unit, modifier: Modifier = Modifier) {
     val context = LocalContext.current
@@ -151,17 +147,10 @@ fun StreetMap(route: PreparedRoute, average: Double, onUnavailable: () -> Unit, 
                 )
                 contentDescription = "OpenStreetMap street map of the saved ride. Pinch to zoom and drag to explore. " +
                     "Turquoise marks the start, red marks the end, amber marks below-average speed."
-                settings.javaScriptEnabled = true
-                settings.domStorageEnabled = true
-                settings.allowFileAccess = false
-                settings.allowContentAccess = false
-                settings.userAgentString = MAP_AGENT + settings.userAgentString
-                webViewClient = object : WebViewClient() {
-                    override fun onPageFinished(view: WebView, url: String?) {
-                        view.evaluateJavascript("!!window.fitRideRoute") { ready ->
-                            if (ready != "true") onUnavailable()
-                        }
-                    }
+                StreetMapPolicy.apply(settings)
+                settings.userAgentString = StreetMapPolicy.userAgent(versionName(ctx), settings.userAgentString)
+                webViewClient = StreetMapPolicy.Client(onFailed = onUnavailable) { view ->
+                    view.evaluateJavascript("!!window.fitRideRoute") { ready -> if (ready != "true") onUnavailable() }
                 }
                 setOnTouchListener { v, event ->
                     when (event.actionMasked) {
@@ -175,7 +164,7 @@ fun StreetMap(route: PreparedRoute, average: Double, onUnavailable: () -> Unit, 
                 addOnLayoutChangeListener { view, left, top, right, bottom, _, _, _, _ ->
                     if (!started && right - left > 0 && bottom - top > 0) {
                         started = true
-                        (view as WebView).loadDataWithBaseURL(MAP_BASE, page, "text/html", "UTF-8", null)
+                        (view as WebView).loadDataWithBaseURL(StreetMapPolicy.CONTACT_URL, page, "text/html", "UTF-8", null)
                     }
                 }
             }
@@ -220,7 +209,7 @@ private fun page(context: Context, route: PreparedRoute, average: Double): Strin
         "</style></head><body><div id='map'></div>" +
         "<script>" + asset(context, "leaflet.js") + "</script>" +
         "<script>if(window.L){const map=L.map('map',{zoomControl:true,scrollWheelZoom:false});" +
-        "L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png'," +
+        "L.tileLayer('https://"+StreetMapPolicy.TILE_HOST+"/{z}/{x}/{y}.png'," +
         "{attribution:'&copy; OpenStreetMap contributors',maxZoom:19}).addTo(map);" +
         "const all=" + all + ";const lines=[" + lines + "];" +
         "lines.forEach(s=>L.polyline(s.points,{color:s.color,weight:5,opacity:.95}).addTo(map));" +

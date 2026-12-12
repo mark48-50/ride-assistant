@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  HTTPS only, system certificate authorities only (no user-installed CAs), in every build type.
+  The tile host is named so the policy is visible in one place; it must match StreetMapPolicy.TILE_HOST.
+  Certificates are deliberately not pinned: public tile hosts rotate certificates and a pin would
+  break the map for every installed copy until an update ships.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="false">tile.openstreetmap.org</domain>
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </domain-config>
+</network-security-config>

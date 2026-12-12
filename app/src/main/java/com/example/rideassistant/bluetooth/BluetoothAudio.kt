@@ -5,7 +5,9 @@ import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
 import android.bluetooth.BluetoothSocket
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.Build
@@ -110,6 +112,9 @@ class BluetoothAudio(context: Context) {
 
     /** Throws [SecurityException] when Nearby devices has not been allowed. */
     private fun findT200(): BluetoothDevice? {
+        if (Build.VERSION.SDK_INT >= 31 && app.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
+            throw SecurityException("Nearby devices permission not granted")
+        }
         val adapter = adapter() ?: return null
         if (!adapter.isEnabled) return null
         val snapshot = proxies

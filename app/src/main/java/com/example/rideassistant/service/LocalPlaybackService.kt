@@ -21,6 +21,7 @@ import com.example.rideassistant.media.LocalSession
  * `mediaPlayback`. Only `content://` URIs from the system picker are accepted; anything else
  * is refused, and a persistable read grant is requested for the one that is.
  */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class LocalPlaybackService : MediaSessionService() {
     private var session: MediaSession? = null
     private var player: ExoPlayer? = null
@@ -28,6 +29,7 @@ class LocalPlaybackService : MediaSessionService() {
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        super.onStartCommand(intent, flags, startId)
         val action = intent?.action
         val uri = intent?.data
         if (action == LOAD) {

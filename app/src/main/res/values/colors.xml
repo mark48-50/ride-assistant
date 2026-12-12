@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Mirrors RideColors.kt for the notification RemoteViews, which cannot read Compose tokens. -->
 <resources>
+    <color name="ride_back">#0B1515</color>
     <color name="ride_cyan">#30F2E4</color>
     <color name="ride_muted">#ADB9C9</color>
     <color name="ride_ink">#F4F2EC</color>

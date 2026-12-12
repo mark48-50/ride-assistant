@@ -5,7 +5,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -43,6 +42,7 @@ import com.example.rideassistant.ui.components.StreetMap
 import com.example.rideassistant.ui.components.streetMapAvailable
 import com.example.rideassistant.ui.formatDuration
 import com.example.rideassistant.ui.theme.RideColors
+import com.example.rideassistant.ui.theme.currentLocale
 import com.example.rideassistant.ui.theme.RideText
 import com.example.rideassistant.domain.RoutePoint
 import kotlinx.coroutines.Dispatchers
@@ -82,7 +82,7 @@ fun TripDetails(
     var showLoading by remember { mutableStateOf(false) }
     LaunchedEffect(load) { if (load is RouteLoad.Loading) { delay(300); showLoading = true } }
     val ready = load as? RouteLoad.Ready
-    val timeFormat = SimpleDateFormat(if (is24Hour) "HH:mm" else "h:mm a", Locale.getDefault())
+    val timeFormat = SimpleDateFormat(if (is24Hour) "HH:mm" else "h:mm a", currentLocale())
     val showMap = remember { streetMapAvailable(context) }
     var mapFailed by remember { mutableStateOf(false) }
 
@@ -101,10 +101,10 @@ fun TripDetails(
             Modifier.padding(start = 4.dp, top = 2.dp), style = RideText.body(15, RideColors.Muted),
         )
         Row(Modifier.fillMaxWidth().padding(top = 14.dp)) {
-            Metric("Distance", String.format(Locale.getDefault(), "%.2f km", ride.distanceKm), Modifier.weight(1f))
+            Metric("Distance", String.format(currentLocale(), "%.2f km", ride.distanceKm), Modifier.weight(1f))
             Metric("Duration", formatDuration(ride.durationMs), Modifier.weight(1f))
-            Metric("Average", String.format(Locale.getDefault(), "%.1f km/h", ride.averageKmh), Modifier.weight(1f))
-            Metric("Top", String.format(Locale.getDefault(), "%.1f km/h", ride.topKmh), Modifier.weight(1f))
+            Metric("Average", String.format(currentLocale(), "%.1f km/h", ride.averageKmh), Modifier.weight(1f))
+            Metric("Top", String.format(currentLocale(), "%.1f km/h", ride.topKmh), Modifier.weight(1f))
         }
         FuelSummary(ride)
         Box(Modifier.padding(top = 12.dp).fillMaxWidth().height(1.dp).background(RideColors.Line))
@@ -118,7 +118,7 @@ fun TripDetails(
                 )
             }
         }
-        BoxWithConstraints(Modifier.padding(top = 10.dp).fillMaxWidth()) {
+        Box(Modifier.padding(top = 10.dp).fillMaxWidth()) {
             val screenHeight = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp
             val mapHeight = maxOf(280.dp, screenHeight * 0.43f)
             Box(
@@ -159,10 +159,10 @@ private fun FuelSummary(ride: RideItem) {
         AnimatedIcon(IconConfig.FUEL, RideColors.Mint, Modifier.size(21.dp, 26.dp))
         val litres = ride.fuelLitres
         if (litres != null) {
-            val mileage = if (litres > 0 && ride.distanceKm > 0) String.format(Locale.getDefault(), "%.1f km/L", ride.distanceKm / litres) else "—"
-            FuelValue("Petrol estimate", String.format(Locale.getDefault(), "%.2f L", litres), Modifier.weight(1f))
+            val mileage = if (litres > 0 && ride.distanceKm > 0) String.format(currentLocale(), "%.1f km/L", ride.distanceKm / litres) else "—"
+            FuelValue("Petrol estimate", String.format(currentLocale(), "%.2f L", litres), Modifier.weight(1f))
             FuelValue("Effective mileage", mileage, Modifier.weight(1f))
-            FuelValue("Estimated cost", String.format(Locale.getDefault(), "₹%.2f", ride.fuelCost ?: 0.0), Modifier.weight(1f))
+            FuelValue("Estimated cost", String.format(currentLocale(), "₹%.2f", ride.fuelCost ?: 0.0), Modifier.weight(1f))
         } else {
             FuelValue("Petrol estimate", "Unavailable", Modifier.weight(1f))
         }
@@ -204,6 +204,10 @@ private fun Endpoints(route: PreparedRoute, ride: RideItem, format: SimpleDateFo
         if (from.isNotEmpty() || to.isNotEmpty()) {
             BasicText("From  $from\nTo       $to", Modifier.padding(top = 8.dp), style = RideText.body(13, RideColors.Muted))
         }
+        BasicText(
+            "Street names come from your phone's location service, which may send the start and end points of this trip to its provider.",
+            Modifier.padding(top = 6.dp), style = RideText.body(11, RideColors.OffWhite500),
+        )
     }
 }
 

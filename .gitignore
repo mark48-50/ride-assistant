@@ -24,3 +24,8 @@ local.properties
 *.pcap
 *.pcapng
 RIDE_ASSISTANT_HANDOFF.md
+
+# Signing material: never committed
+keystore.properties
+*.p12
+*.pfx

@@ -1,5 +1,6 @@
 package com.example.rideassistant.ui
 
+import android.os.Build
 import android.os.Bundle
 import android.view.Display
 import android.view.WindowManager
@@ -34,7 +35,8 @@ class RideActivity : ComponentActivity() {
     }
 
     private fun requestHighRefreshRate() {
-        val display: Display = display ?: return
+        @Suppress("DEPRECATION")
+        val display: Display = (if (Build.VERSION.SDK_INT >= 30) display else windowManager.defaultDisplay) ?: return
         var rate = 0f
         for (mode in display.supportedModes) {
             val supported = mode.refreshRate
