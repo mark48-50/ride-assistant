@@ -7,7 +7,6 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.example.rideassistant.domain.RoutePoint
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
-import org.json.JSONArray
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -240,22 +239,19 @@ class RideRepositoryTest {
         assertEquals(second, RouteCodec.decode(all[1].route))
     }
 
-    /** The decoded route must give the route view exactly the arrays it built from the old JSON. */
+    /**
+     * The decoded route gives the route views the arrays the Java route view built from the old JSON:
+     * offsets as longs, positions as the stored 1e5 integers widened to double, speed as tenths of km/h.
+     * The Java class is gone, so the rule is written out here (it is also pinned in RouteCodecTest).
+     */
     @Test
-    fun decodedRouteEqualsWhatTheRouteViewPreparedFromJson() = runBlocking {
+    fun decodedRouteHasTheArraysTheOldRouteViewBuilt() = runBlocking {
         val points = route(9, 300)
         repo.finalizeRide(ride(route = points))
-        val decoded = RouteCodec.decode(repo.rideList().single().route)
-        val json = JSONArray()
-        for (p in points) json.put(JSONArray().put(p.offsetMs).put(p.lat1e5).put(p.lon1e5).put(p.speed10))
-        val cls = Class.forName("com.example.rideassistant.RideRouteView\$Prepared")
-        val ctor = cls.getDeclaredConstructor(JSONArray::class.java).apply { isAccessible = true }
-        val prepared = ctor.newInstance(json)
-        fun field(name: String) = cls.getDeclaredField(name).apply { isAccessible = true }.get(prepared)
-        val arrays = RouteCodec.toArrays(decoded)
-        assertArrayEquals(field("times") as LongArray, arrays.times)
-        assertArrayEquals(field("lat") as DoubleArray, arrays.lat, 0.0)
-        assertArrayEquals(field("lon") as DoubleArray, arrays.lon, 0.0)
-        assertArrayEquals(field("speed") as DoubleArray, arrays.speed, 0.0)
+        val arrays = RouteCodec.toArrays(RouteCodec.decode(repo.rideList().single().route))
+        assertArrayEquals(LongArray(points.size) { points[it].offsetMs }, arrays.times)
+        assertArrayEquals(DoubleArray(points.size) { points[it].lat1e5.toDouble() }, arrays.lat, 0.0)
+        assertArrayEquals(DoubleArray(points.size) { points[it].lon1e5.toDouble() }, arrays.lon, 0.0)
+        assertArrayEquals(DoubleArray(points.size) { points[it].speed10 / 10.0 }, arrays.speed, 0.0)
     }
 }

@@ -259,3 +259,97 @@ Google Play requires new apps and updates to target Android 16 (API 36) or highe
 ### Notes
 - The benchmark build's manifest now launches the Kotlin UI (`.ui.RideActivity`) and Kotlin services so release-like measurements exercise the new app; the release manifest is untouched.
 - `connectedDebugAndroidTest` installs and then uninstalls the suffixed `.kmig` app, which removes its runtime grants and test rides. Install with `installDebug` and grant permissions with `pm grant` (suffixed ID only) before running the service tests. The real `com.example.rideassistant` was never installed over, cleared or uninstalled.
+
+## Phase 6 gate report (hardening, parity, Java removal)
+
+**Result: PASS on every build and test item, with the limits listed under "Not verified".** Three local commits: hardening (`9f650d3`), Guava pin, and a deletion-only Java removal (`9a8cded`). Nothing was pushed. `tests/golden/` is identical to the `java-baseline` tag.
+
+### Gate checklist
+| # | Item | Result |
+|---|---|---|
+| 1 | `gradlew clean test lint assembleDebug assembleRelease bundleRelease` from a **clean clone** (`git clone` of the branch, no `local.properties`) | Passed. Release outputs are unsigned and were not installed |
+| 2 | Release manifest reviewed, permission table, network security config, backup rules, no cleartext | Done, see below |
+| 3 | WebView tests, T200 tests, artwork-guard tests, local-playback URI tests, replay-not-in-release, 16 KB, dependency scan, secrets scan | All pass; details below |
+| 4 | Minified benchmark build on the phone, no crash, no missing-class errors in `logcat` | Passed, see "On the phone" |
+| 5 | Java removed in its own commit; golden harness reproducible from `java-baseline` | `9a8cded` is deletions only (43 files deleted, 2 build-script lines removed, no added lines). `tests/run-java-baseline.ps1` now exports the Java code from the tag with `git archive`; run after the removal: six Java checks pass and all four golden fixtures match |
+| 6 | Final report | This section |
+
+### Parity statement
+The Kotlin app keeps the Java behaviour in the A4 table. Evidence per row (all automated, all passing):
+| A4 row | Test evidence |
+|---|---|
+| GPS request, fix acceptance, speed value, ride start, integration, route points | `RideSessionTest` (29 cases, incl. 2.0 / 2.01 m/s, 3,000 / 3,001 ms, 5,000 / 5,001 ms, 2,000 ms spacing, 30 m accuracy), `GoldenMasterTest` (main and `compat` fixtures), `ServiceReplayTest` (real service on the phone) |
+| SpeedPolicy, earbud automation, music pause/resume, volume | `RideSessionTest`, `SmallLogicTest`, `RideAudioMachineTest` (13), `ServiceReplayTest` effects equal `summary.txt` |
+| DialMotion, SpeedForecast, reduced motion | `DialMotionTest`, `GaugeMotionModelTest` (12), the Java-vs-Kotlin bit-for-bit `JavaParityTest` (8 cases) was run before Java was removed and passed, then deleted with the Java classes |
+| Fuel | `FuelTrackingTest` (11), `SmallLogicTest`, `RideRepositoryTest` (ledger and refill by litres and rupees) |
+| T200 protocol | `T200Test` (16): byte-exact frames, reply validation, timeout closes socket, bonded-only selection |
+| Interrupted ride | `RideRecoveryTest`, `CheckpointRecorderTest`; `KillRecoveryTest` cases are skipped (need a process-kill harness) |
+| Notification, background | `ServiceReplayTest` (stale and missing ride id), `FLAG_IMMUTABLE` on every `PendingIntent` (reviewed) |
+Counts after Java removal: **146 JVM tests** (154 minus the 8 deleted Java-parity cases) and **49 instrumented tests**, with 5 skipped by design (3 kill-recovery, 2 opt-in timing runs). All pass.
+
+### Permission table (merged release manifest)
+| Permission | Why |
+|---|---|
+| `ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION` | Ride speed, distance and route from GPS. Android needs both requested together. No background location |
+| `ACCESS_WIFI_STATE` | Verified in use: `RideViewModel` reads whether Wi-Fi is on for the "Turn on Wi-Fi" accuracy hint |
+| `INTERNET`, `ACCESS_NETWORK_STATE` | Street-map tiles and https artwork; the network check decides whether the map is worth loading |
+| `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_LOCATION` | The ride service keeps GPS running with the screen off |
+| `FOREGROUND_SERVICE_MEDIA_PLAYBACK` | The local audio-file player |
+| `MODIFY_AUDIO_SETTINGS` | Stepped volume changes during a ride. **Candidate for removal:** the only audio call is `AudioManager.setStreamVolume(STREAM_MUSIC)`, which Android documents as not needing it. Kept because the spec lists it and removal needs a real-device volume check |
+| `POST_NOTIFICATIONS` | Ride notification and the fuel reminder |
+| `BLUETOOTH_CONNECT`, `BLUETOOTH` (max SDK 30) | Bonded-earbud connection for the T200 modes |
+Not requested: background location, `QUERY_ALL_PACKAGES`, storage. Other manifest facts: every component has explicit `exported` (only the launcher activity and the system-protected notification listener are exported), `enableOnBackInvokedCallback="true"`, `usesCleartextTraffic="false"`, `allowBackup="false"`, data-extraction and full-backup rules exclude everything, `debuggable` absent in release.
+**Package visibility:** the broad "any launcher app" query was removed. What stays is the `MediaBrowserService` intent query plus the 16 named music apps. The "Choose player" picker was checked on the phone and still lists YMusic, YouTube Music, YouTube, VLC and Music. A music app that has no media-browser service and is not on the list would show by package name. Describe this query on the Play listing.
+**Network security config** (`res/xml/network_security_config.xml`): https only, system CAs only (no user-installed CAs, in debug as well), tile host named. **No certificate pinning:** public tile hosts rotate certificates, and a stale pin would break the map in every installed copy until an update ships.
+
+### WebView (`StreetMapPolicy`)
+JavaScript on for the bundled page only; file, content and file-URL access off; mixed content never; Safe Browsing on; DOM storage, database, geolocation, multiple windows and automatic popups off; no `addJavascriptInterface`; every navigation denied; every request other than `https://tile.openstreetmap.org/<z>/<x>/<y>.png` answered with 403; renderer crash handled (`onRenderProcessGone` returns true and falls back to the saved native route); page loaded with a neutral base URL. The tile host is one constant (`StreetMapPolicy.TILE_HOST`) and must match the network security config. Tests: 7 JVM URL-matching cases (look-alike hosts, user-info, ports, query, `..` paths, other schemes) and 3 on-phone tests (every setting is applied, other-host navigation and request denied, a page that tries `location.href = https://evil...` stays put). The renderer-crash handler is reviewed, not automatically tested (the framework object cannot be built in a test).
+**OpenStreetMap tile policy (owner decision, not chosen):** the public tile servers are not meant for a published app's traffic and may throttle or block it. Options: (1) a hosted tile provider with an API key (cost, a key to protect, simple); (2) a self-hosted tile source with MapLibre (control and cost of hosting); (3) licensed offline tiles (no network, large download). The app works without any of them: the native saved route is always drawn.
+**Placeholder:** the page base URL and User-Agent contact are `https://example.com/ride-assistant` until you give a real neutral contact URL.
+
+### Privacy surfaces
+The trip-details screen now says: street names come from the phone's location service, which may send the trip's start and end points to its provider (Android `Geocoder`). For the Phase 7 Data safety form: (a) the geocoder lookup sends two coordinates to the system provider; (b) artwork URLs chosen by the media player are fetched over https (no redirects, 1 MiB cap, image type check), which reveals the phone's IP address to that host; (c) map tiles reveal the viewed area to the tile host. Rides and routes stay in the encrypted database and are excluded from backup. Release builds strip `Log.v/d/i`; the two remaining `Log.w` messages carry no ride data, coordinates or addresses.
+
+### Supply chain and secrets
+- **Dependency scan:** 155 resolved release dependencies checked against the OSV database (Maven). One finding: Guava 33.3.1-android, GHSA-xxph-c9ww-hj94 (high, deserialization memory allocation), pulled in by Media3. **Resolved** with a pinned constraint to 33.7.2-android (the first fixed release); rescan: 0 advisories. The app does not deserialize untrusted Java objects, so the exposure was low in any case. The OWASP `dependencyCheck` plugin was not used (it needs an NVD download); OSV was queried with package names and versions only. Gradle dependency verification metadata is regenerated and enforced.
+- **Secrets and local data:** 198 tracked files scanned for keys, passwords, tokens, local paths, user names and e-mail addresses: none (only code that reads signing values from `keystore.properties`, and media-session "token" variables). No keystore, APK, zip, log or SDK folder is tracked; git history holds none either. `keystore.properties`, `*.p12`, `*.pfx`, `*.jks`, `*.keystore` are git-ignored. The release APK and AAB (816 extracted files) contain no user name, e-mail, local path or key; the only `/Users/...` string is the SQLCipher vendor's build path inside its `.so`. Golden fixture coordinates are synthetic (12.0, 77.0). **Note:** the git commit author identity in history is the owner's e-mail address; decide whether to keep it before any push.
+- **Contents:** the release APK has no replay classes and no golden assets (`ReplayLocationSource`, `summary.txt`, `fixes.csv` absent). `DebugProbesKt.bin` is a coroutines library file.
+- **16 KB alignment:** `zipalign -c -P 16` on the release and benchmark APKs passed ("Verification successful"); `libsqlcipher.so` ELF alignment was confirmed in Phase 3.
+- **Lint** (`:app:lint`, 0 errors, 20 warnings and hints, none security-related): `AutoboxingStateCreation`, `ClickableViewAccessibility` (map touch listener), `ConfigurationScreenWidthHeight`, `FrequentlyChangingValue`, `GradleDependency` (uiautomator 2.4.1 available), `HardcodedText` (notification layout), `InlinedApi` x3, `NewerVersionAvailable`, `ObsoleteSdkInt`, `OldTargetApi` (target 36 while 37 exists; Play requires 36 until Aug 2027), `RtlEnabled`, `SwitchIntDef`, `UnusedAttribute`, `UnusedResources` x4 (off-white colour mirrors for notifications), `UseKtx`. Before Java removal lint found 32 errors; the 25 in Kotlin were fixed (API-level guards for `ImageDecoder` and the listener-access check, an explicit `BLUETOOTH_CONNECT` check, `super.onStartCommand`, locale reads, `@OptIn`), the other 7 were in Java files that are now deleted.
+- **R8:** full mode, `isMinifyEnabled` and `isShrinkResources` on for release and benchmark. Library consumer rules cover Room, Lottie, Media3, Tink, SQLCipher; `app/proguard-rules.pro` only adds the log stripping and keeps source file and line numbers. Keep the `mapping.txt` of each uploaded build for Play de-obfuscation.
+- **Signing:** none in the repo. `release` reads `keystore.properties` only if it exists; without it the output is unsigned. No key was created.
+
+### On the phone (POCO M7 5G, Android 16): minified `.kmigb` build
+Installed beside the real app (`com.example.rideassistant`, untouched). Walked by hand on the minified build: first-run tutorial (6 steps), location disclosure then the system prompt, setup dialog, dashboard, music-access explanation, "Choose player" picker, slide to start (Wi-Fi off showed the "Enable Wi-Fi" alert, then with Wi-Fi on the ride started and the service ran, "Waiting for GPS", a foreground notification with the ride status appeared; Wi-Fi was turned on only for this and put back off), slide left to end, Ride Data, gear to Settings, save tank capacity (Saved), Back to the previous screen, Log refill by amount (555 rupees at 111 per litre showed 5.00 L and saved). Instrumented tests on the minified build with a test-only keep file (`-PtestBuild=benchmark`): `ServiceReplayTest` (4), `EncryptedStoreTest` (7, SQLCipher and Tink under R8) and the five-minute `RideUiReplayTest` pass; the crash log is empty and no `ClassNotFound`/`NoSuchMethod` came from the app.
+The remaining instrumented suites (Room and Compose UI tests) cannot run against a minified build because the test APK is minified separately and its renamed Compose and Room classes no longer match; they pass on the debug build (see below). That is a harness limit, not an app failure, but it means **Room and the Compose screens were checked under R8 by hand only**.
+Debug build, full instrumented suite after Java removal: 49 run, 44 pass, 5 skipped by design, 0 fail.
+
+### Final performance (same method as 5.3, minified benchmark build, POCO M7 5G)
+| Measure | Java baseline | Kotlin, R8 build | Note |
+|---|---|---|---|
+| Cold start `am start -S -W`, 5 runs | median 3,580 ms | 1,042 / 880 / 881 / 979 / 812 ms, median **881 ms** | first run includes the tutorial; debug-signed benchmark build, different day from the Java runs |
+| TOTAL PSS | 100,230 kB | **65,633 kB** | idle on the tutorial screen after the fifth launch; an unminified build on the dashboard measured 104,430 kB, so the states differ and the saving is not proven |
+| Release APK | 3,458,755 bytes (signed) | **10,584,680 bytes** (unsigned, minified) | was 20.95 MB before R8. Still about three times larger: Compose, Media3, Room, Lottie and SQLCipher for four ABIs. AAB 10,707,000 bytes |
+| Five-minute replay ride, 24,052 frames | not measured | 3 frames past the platform deadline (0.012%); UI-thread work p50 4.66 / p95 8.97 ms; present time p50 16.8 / p95 30.5 / p99 36.0 / max 77.0 ms | before R8: p95 work 11.13 ms, max 152 ms. The 8.3 ms p95 work target is still slightly missed (8.97 ms); zero-jank is not met (3 frames) |
+| Gauge-only animation | not measured | not re-run under R8 (test harness limit above) | last measured unminified: UI-thread p95 5.65 ms, GPU p95 7.40 ms, present p95 17.85 ms at 60 Hz |
+No further speed-up is claimed. No Baseline Profile was generated (the AAB contains the profile that a library ships).
+
+### Not verified
+- Real earbuds, real GPS fixes, real music apps, vendor battery management, the fuel reminder notification and the notification's media buttons (Appendix D): hardware or outdoor tests, still need the owner.
+- The Phase 5 screen-by-screen comparison with the Java build could not be repeated: the Java app is no longer buildable from the tree. It can be built from the `java-baseline` tag if wanted.
+- Landscape, reduced motion and predictive-back animation by hand on the phone.
+- Renderer-crash recovery, and the `KillRecoveryTest` cases (skipped, need a process-kill harness).
+- Release output was never installed or signed; only the `.kmigb` benchmark build was installed.
+
+### Owner decisions and inputs needed for Phase 7
+1. Final `applicationId` (currently `com.example.rideassistant`, a placeholder namespace; the debug and benchmark builds add `.kmig` and `.kmigb`).
+2. A neutral contact URL for the map User-Agent and page origin (currently `https://example.com/ride-assistant`).
+3. Tile provider decision (see options above).
+4. Privacy-policy host and text (cover geocoder, artwork fetch, map tiles, on-device encrypted storage).
+5. Signing and upload-key plan (Play App Signing recommended; create the upload key yourself, store it outside the repo, put the paths in `keystore.properties`).
+6. Version name and code (currently 0.8.2 and 8).
+7. Developer-account type (personal accounts have extra testing requirements before production).
+8. Unify the two Java palettes or keep both; redraw the launcher art (`ride_icon_art.png`) without a gradient or keep it; raise the eight sub-3:1 decorative graphics or keep them.
+9. Whether to drop `MODIFY_AUDIO_SETTINGS` after a real-device volume check.
+10. The git author identity in history, and the branch push, rename or delete steps (nothing has been pushed).
+11. Target API: 36 now; Play moves to 37 in August 2027.

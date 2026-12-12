@@ -1,5 +1,9 @@
 # Migration progress
 
+## Phase 6 complete (gate reported 2026-12-13)
+
+Hardened manifest, locked-down map WebView, R8 minify and shrink, Guava pin, lint clean, Java removed in a deletion-only commit, clean-clone build passes. Details and limits: `MIGRATION_NOTES.md` "Phase 6 gate report". Phase 7 (Google Play preparation) starts only when the owner asks; its inputs are listed in the notes.
+
 ## Phase 5 complete (gate reported 2026-12-13)
 
 Compose UI, Settings page, How to use guide and first-run tutorial are built. `verifyNoGradients` and the pixel tests pass. Two performance targets are not met and the Java comparison was not done; see `MIGRATION_NOTES.md` "Phase 5 gate report". Next: Phase 6 (hardening, R8, Java removal) only after the owner says go.
