@@ -108,6 +108,10 @@ androidComponents.finalizeDsl { extension ->
 }
 
 dependencies {
+    constraints {
+        // Media3 pulls in Guava 33.3.1, which has GHSA-xxph-c9ww-hj94 (high). 33.7.2 is the first fixed release.
+        implementation(libs.guava) { because("GHSA-xxph-c9ww-hj94") }
+    }
     // Compose UI. No Material library: every surface is a flat colour from RideColors, so no
     // tonal elevation tint or shadow can appear.
     implementation(platform(libs.compose.bom))
