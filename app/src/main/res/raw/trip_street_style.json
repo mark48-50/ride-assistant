@@ -1,9 +1,0 @@
-[
-  {"elementType":"geometry","stylers":[{"color":"#203132"}]},
-  {"elementType":"labels.text.fill","stylers":[{"color":"#d1deda"}]},
-  {"elementType":"labels.text.stroke","stylers":[{"color":"#172829"}]},
-  {"featureType":"road","elementType":"geometry","stylers":[{"color":"#546568"}]},
-  {"featureType":"road.highway","elementType":"geometry","stylers":[{"color":"#788482"}]},
-  {"featureType":"water","elementType":"geometry","stylers":[{"color":"#14333e"}]},
-  {"featureType":"poi.park","elementType":"geometry","stylers":[{"color":"#254237"}]}
-]

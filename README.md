@@ -18,7 +18,7 @@ Keep your attention on traffic and handle the phone when parked. Use the motorcy
 - **Speedometer.** Choose a fixed 0–120 km/h dial or an adaptive dial with 0–60, 0–90, and 0–120 km/h scales. A segmented petrol bar below the dial shows litres remaining and marks the refill threshold in red. The needle and digital readout animate between accepted GPS samples. The dashboard requests up to 120 Hz on supported displays.
 - **Measurements.** Distance integrates GPS speed over valid sample intervals. Average speed uses those same intervals and top speed records the highest accepted fix. GPS gaps longer than five seconds are excluded from distance and average calculations. Ride duration includes stops after movement begins.
 - **Completed trips.** Ending a recorded ride opens its summary. Ride Data keeps the latest totals for that session and lists numbered rides in a timeline. Tap the eye icon to see start and end times, ride stats, fuel used and estimated cost, and the route when available.
-- **Route review.** Trip details show the recorded GPS track, its endpoints and slower stretches in amber. Builds configured for Google Maps add a dark street-map preview and a **Track only** switch. The track drawing works offline. A loop that ends at its exact starting coordinate uses a shared start/end pin on the street map.
+- **Route review.** Trip details show the recorded GPS track, its endpoints and slower stretches in amber. With internet access, an interactive OpenStreetMap street layer opens by default and supports pinch zoom and dragging, with turquoise Start and red End markers. The saved route appears without streets when offline.
 - **Background tracking.** An active ride uses Android’s location foreground service. The expandable ride notification shows large live speed, GPS status, duration, distance, average and top speed, remaining petrol range, earbud status, volume, and compatible media controls. Its placement depends on system notification settings.
 
 ## Music and earbuds
@@ -58,9 +58,7 @@ Ride Assistant uses bundled UseAnimations icons for media, route, and dashboard 
 
 Open the repository in Android Studio with JDK 17 and Android SDK Platform 35, then run the `app` configuration. The minimum device version is Android 8.0 (API 26).
 
-To enable street maps, enable **Maps SDK for Android** in your Google Cloud project. Restrict its API key to that SDK and the Android app `com.example.rideassistant` with the SHA-1 fingerprint of the certificate used to sign the build. Set `RIDE_MAPS_API_KEY` in the build environment or your personal Gradle properties file, then rebuild. [Google Maps Android setup](https://developers.google.com/maps/documentation/android-sdk/config)
-
-The public release APK has no Maps key. Its ride history shows the saved GPS track with the **Track only** view. A private build with your own key adds Google street imagery.
+Street maps use OpenStreetMap tiles when the phone has internet. Leaflet is bundled with the app, and saved route geometry is prepared when ride history loads. No Maps API key or Google billing is needed. The native GPS route appears offline. OpenStreetMap attribution remains visible on the map. The previously published v0.8.0 APK predates this change.
 
 From the repository root, build a debug APK with Gradle 8.9:
 
@@ -69,5 +67,4 @@ From the repository root, build a debug APK with Gradle 8.9:
 ```
 
 On Windows, run `gradlew.bat :app:assembleDebug -Pandroid.useAndroidX=true`. The APK is written to `app/build/outputs/apk/debug/app-debug.apk`. The `tests/` directory contains standalone calculation and motion checks plus an Android dashboard instrumentation probe.
-
 

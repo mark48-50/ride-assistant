@@ -40,6 +40,12 @@ public class MainActivity extends Activity {
   private int pulsingMode;
   private int highlightedMode = -1;
   private String renderedHistory;
+  private final java.util.Map<Long, RideRouteView.Prepared> preparedRoutes =
+      java.util.Collections.synchronizedMap(new java.util.LinkedHashMap<Long, RideRouteView.Prepared>(32, .75f, true) {
+        @Override protected boolean removeEldestEntry(java.util.Map.Entry<Long, RideRouteView.Prepared> eldest) {
+          return size() > 32;
+        }
+      });
   private String historyBeforeEnd;
   private boolean showFinishedRide;
   private ScrollView dashboardScroll;
@@ -378,6 +384,20 @@ public class MainActivity extends Activity {
   private void updateHistory(String data) {
     if (data.equals(renderedHistory)) return;
     renderedHistory = data;
+    new Thread(() -> {
+      try {
+        org.json.JSONArray saved = new org.json.JSONArray(data);
+        for (int i = 0; i < saved.length(); i++) {
+          org.json.JSONObject ride = saved.getJSONObject(i);
+          org.json.JSONArray route = ride.optJSONArray("route");
+          if (route != null && route.length() > 1) {
+            preparedRoutes.put(ride.optLong("start"), new RideRouteView.Prepared(route));
+          }
+        }
+      } catch (org.json.JSONException invalid) {
+        android.util.Log.w("RideAssistant", "Could not prepare saved routes", invalid);
+      }
+    }, "saved-route-preparation").start();
     historyList.removeAllViews();
     try {
       org.json.JSONArray rides = new org.json.JSONArray(data);
@@ -505,12 +525,6 @@ public class MainActivity extends Activity {
     legend.setVisibility(View.INVISIBLE);
     routeHeading.addView(legend);
     content.addView(routeHeading, new LinearLayout.LayoutParams(-1, dp(44)));
-    android.widget.Button mapSwitch = new android.widget.Button(this,
-        null, android.R.attr.borderlessButtonStyle);
-    mapSwitch.setTextColor(MINT);
-    mapSwitch.setAllCaps(false);
-    mapSwitch.setVisibility(View.GONE);
-    routeHeading.addView(mapSwitch);
     FrameLayout map = new FrameLayout(this);
     map.setBackground(surface(PANEL, LINE));
     map.setClipToOutline(true);
@@ -535,7 +549,12 @@ public class MainActivity extends Activity {
       new Thread(() -> {
         RideRouteView.Prepared prepared = null;
         try {
-          prepared = new RideRouteView.Prepared(points);
+          long routeId = ride.optLong("start");
+          prepared = preparedRoutes.get(routeId);
+          if (prepared == null) {
+            prepared = new RideRouteView.Prepared(points);
+            preparedRoutes.put(routeId, prepared);
+          }
         } catch (org.json.JSONException invalid) {
           android.util.Log.w("RideAssistant", "Could not read saved route", invalid);
         }
@@ -556,15 +575,8 @@ public class MainActivity extends Activity {
             map.addView(streets, new FrameLayout.LayoutParams(-1, -1));
             dialog.setOnDismissListener(unused -> {
               streets.onPause();
-              streets.onDestroy();
+              streets.destroy();
               tripDialog = null;
-            });
-            mapSwitch.setText("Track only");
-            mapSwitch.setVisibility(View.VISIBLE);
-            mapSwitch.setOnClickListener(v -> {
-              boolean showing = streets.getVisibility() == View.VISIBLE;
-              streets.setVisibility(showing ? View.GONE : View.VISIBLE);
-              mapSwitch.setText(showing ? "Street map" : "Track only");
             });
           }
           legend.setVisibility(View.VISIBLE);

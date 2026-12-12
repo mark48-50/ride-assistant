@@ -1,103 +1,127 @@
 package com.example.rideassistant;
 
 import android.content.Context;
-import android.content.pm.PackageManager;
+import android.net.ConnectivityManager;
+import android.net.NetworkCapabilities;
 import android.view.MotionEvent;
-import com.google.android.gms.common.ConnectionResult;
-import com.google.android.gms.common.GoogleApiAvailability;
-import com.google.android.gms.maps.CameraUpdateFactory;
-import com.google.android.gms.maps.GoogleMap;
-import com.google.android.gms.maps.GoogleMapOptions;
-import com.google.android.gms.maps.MapView;
-import com.google.android.gms.maps.model.BitmapDescriptorFactory;
-import com.google.android.gms.maps.model.LatLng;
-import com.google.android.gms.maps.model.LatLngBounds;
-import com.google.android.gms.maps.model.MapStyleOptions;
-import com.google.android.gms.maps.model.MarkerOptions;
-import com.google.android.gms.maps.model.PolylineOptions;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.Locale;
 
-/** Interactive street map for the trip dialog. Only the visible ride creates a map. */
-final class TripStreetMap extends MapView {
+/** Online OpenStreetMap layer. The native GPS track remains available offline. */
+final class TripStreetMap extends WebView {
+    private static String leafletCss;
+    private static String leafletJs;
+
     static boolean available(Context context) {
-        try {
-            android.os.Bundle meta = context.getPackageManager().getApplicationInfo(
-                    context.getPackageName(), PackageManager.GET_META_DATA).metaData;
-            String key = meta == null ? null : meta.getString("com.google.android.geo.API_KEY");
-            return key != null && !key.trim().isEmpty()
-                    && GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(context)
-                    == ConnectionResult.SUCCESS;
-        } catch (PackageManager.NameNotFoundException e) {
-            return false;
-        }
+        ConnectivityManager manager = context.getSystemService(ConnectivityManager.class);
+        if (manager == null || manager.getActiveNetwork() == null) return false;
+        NetworkCapabilities caps = manager.getNetworkCapabilities(manager.getActiveNetwork());
+        return caps != null && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);
     }
 
     TripStreetMap(Context context, RideRouteView.Prepared route, double average) {
-        super(context, new GoogleMapOptions().liteMode(false));
-        setContentDescription("Street map of the recorded ride. Pinch to zoom and drag to explore. "
-                + "Amber marks below-average speed.");
-        onCreate(null);
-        onResume();
-        getMapAsync(map -> {
-            // Map readiness and view measurement can finish in either order.
-            if (getWidth() > 0 && getHeight() > 0) drawTrack(map, route, average);
-            else addOnLayoutChangeListener(new OnLayoutChangeListener() {
-                @Override public void onLayoutChange(android.view.View v, int l, int t, int r,
-                        int b, int oldL, int oldT, int oldR, int oldB) {
-                    if (r == l || b == t) return;
-                    removeOnLayoutChangeListener(this);
-                    drawTrack(map, route, average);
-                }
-            });
+        super(context);
+        setContentDescription("OpenStreetMap street map of the saved ride. Pinch to zoom and drag to explore. "
+                + "Turquoise marks the start, red marks the end, amber marks below-average speed.");
+        WebSettings settings = getSettings();
+        settings.setJavaScriptEnabled(true);
+        settings.setDomStorageEnabled(true);
+        settings.setUserAgentString("RideAssistant/0.8.2 (Android; https://github.com/mark48-50/ride-assistant) "
+                + settings.getUserAgentString());
+        setWebViewClient(new WebViewClient() {
+            @Override public void onPageFinished(WebView view, String url) {
+                evaluateJavascript("!!window.fitRideRoute", ready -> {
+                    if (!"true".equals(ready)) setVisibility(GONE);
+                });
+            }
         });
+        setOnTouchListener((view, event) -> {
+            if (event.getActionMasked() == MotionEvent.ACTION_DOWN
+                    || event.getActionMasked() == MotionEvent.ACTION_POINTER_DOWN) {
+                getParent().requestDisallowInterceptTouchEvent(true);
+            } else if (event.getActionMasked() == MotionEvent.ACTION_UP
+                    || event.getActionMasked() == MotionEvent.ACTION_CANCEL) {
+                getParent().requestDisallowInterceptTouchEvent(false);
+            }
+            return false;
+        });
+        try {
+            loadDataWithBaseURL("https://mark48-50.github.io/ride-assistant/",
+                    page(context, route, average), "text/html", "UTF-8", null);
+        } catch (IOException unavailable) {
+            setVisibility(GONE);
+        }
     }
 
-    private void drawTrack(GoogleMap map, RideRouteView.Prepared route, double average) {
-        map.getUiSettings().setMapToolbarEnabled(false);
-        map.getUiSettings().setZoomGesturesEnabled(true);
-        map.getUiSettings().setScrollGesturesEnabled(true);
-        map.getUiSettings().setZoomControlsEnabled(true);
-        map.setMapStyle(MapStyleOptions.loadRawResourceStyle(getContext(), R.raw.trip_street_style));
-        float density = getResources().getDisplayMetrics().density;
-        LatLngBounds.Builder bounds = new LatLngBounds.Builder();
-        LatLng[] points = new LatLng[route.times.length];
-        for (int i = 0; i < route.times.length; i++) {
-            LatLng point = new LatLng(route.lat[i] / 100000d, route.lon[i] / 100000d);
-            bounds.include(point);
-            points[i] = point;
+    @Override protected void onSizeChanged(int width, int height, int oldWidth, int oldHeight) {
+        super.onSizeChanged(width, height, oldWidth, oldHeight);
+        if (width > 0 && height > 0) {
+            post(() -> evaluateJavascript("window.fitRideRoute&&window.fitRideRoute()", null));
         }
+    }
+
+    private static String point(RideRouteView.Prepared route, int i) {
+        return String.format(Locale.US, "[%.5f,%.5f]",
+                route.lat[i] / 100000d, route.lon[i] / 100000d);
+    }
+
+    private static synchronized String asset(Context context, String name) throws IOException {
+        if ("leaflet.css".equals(name) && leafletCss != null) return leafletCss;
+        if ("leaflet.js".equals(name) && leafletJs != null) return leafletJs;
+        String source;
+        try (java.io.InputStream stream = context.getAssets().open(name)) {
+            java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
+            byte[] buffer = new byte[8192];
+            int count;
+            while ((count = stream.read(buffer)) != -1) bytes.write(buffer, 0, count);
+            source = new String(bytes.toByteArray(), StandardCharsets.UTF_8);
+        }
+        if ("leaflet.css".equals(name)) leafletCss = source;
+        else leafletJs = source;
+        return source;
+    }
+
+    private static String page(Context context, RideRouteView.Prepared route, double average) throws IOException {
+        StringBuilder lines = new StringBuilder();
         RouteSegments.visit(route.times, route.speed, average, (start, end, below) -> {
-            PolylineOptions line = new PolylineOptions()
-                    .color(below ? 0xffffa452 : 0xff30f2e4).width(4 * density);
-            for (int i = start; i <= end; i++) line.add(points[i]);
-            map.addPolyline(line);
+            if (lines.length() > 0) lines.append(',');
+            lines.append("{points:[");
+            for (int i = start; i <= end; i++) {
+                if (i > start) lines.append(',');
+                lines.append(point(route, i));
+            }
+            lines.append("],color:'").append(below ? "#ffa452" : "#30f2e4").append("'}");
         });
-        LatLng first = points[0], last = points[points.length - 1];
-        if (first.equals(last)) {
-            pin(map, first, "Start and end", BitmapDescriptorFactory.HUE_CYAN);
-        } else {
-            pin(map, first, "Start", BitmapDescriptorFactory.HUE_CYAN);
-            pin(map, last, "End", BitmapDescriptorFactory.HUE_RED);
+        StringBuilder all = new StringBuilder("[");
+        for (int i = 0; i < route.times.length; i++) {
+            if (i > 0) all.append(',');
+            all.append(point(route, i));
         }
-        LatLngBounds area = bounds.build();
-        int padding = Math.min(Math.round(32 * density), Math.min(getWidth(), getHeight()) / 4);
-        map.moveCamera(area.southwest.equals(area.northeast)
-                ? CameraUpdateFactory.newLatLngZoom(first, 16f)
-                : CameraUpdateFactory.newLatLngBounds(area, padding));
-    }
-
-    @Override public boolean dispatchTouchEvent(MotionEvent event) {
-        if (event.getActionMasked() == MotionEvent.ACTION_DOWN
-                || event.getActionMasked() == MotionEvent.ACTION_POINTER_DOWN) {
-            getParent().requestDisallowInterceptTouchEvent(true);
-        } else if (event.getActionMasked() == MotionEvent.ACTION_UP
-                || event.getActionMasked() == MotionEvent.ACTION_CANCEL) {
-            getParent().requestDisallowInterceptTouchEvent(false);
-        }
-        return super.dispatchTouchEvent(event);
-    }
-
-    private static void pin(GoogleMap map, LatLng point, String title, float hue) {
-        map.addMarker(new MarkerOptions().position(point).title(title)
-                .icon(BitmapDescriptorFactory.defaultMarker(hue)));
+        all.append(']');
+        return "<!doctype html><html><head><meta name='viewport' content='width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no'>"
+                + "<style>" + asset(context, "leaflet.css") + "</style>"
+                + "<style>html,body,#map{height:100%;width:100%;margin:0;background:#122126}"
+                + ".leaflet-container{background:#122126}.leaflet-control-attribution{font:11px sans-serif!important}"
+                + "</style></head><body><div id='map'></div>"
+                + "<script>" + asset(context, "leaflet.js") + "</script>"
+                + "<script>if(window.L){const map=L.map('map',{zoomControl:true,scrollWheelZoom:false});"
+                + "L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',"
+                + "{attribution:'&copy; OpenStreetMap contributors',maxZoom:19}).addTo(map);"
+                + "const all=" + all + ";const lines=[" + lines + "];"
+                + "lines.forEach(s=>L.polyline(s.points,{color:s.color,weight:5,opacity:.95}).addTo(map));"
+                + "const pin=(p,c,label)=>L.circleMarker(p,{radius:9,color:'#ffffff',weight:2,fillColor:c,fillOpacity:1}).addTo(map).bindPopup(label);"
+                + "const loop=all.length>1&&all[0][0]===all[all.length-1][0]&&all[0][1]===all[all.length-1][1];"
+                + "pin(all[0],'#30f2e4',loop?'Start and end':'Start');"
+                + "if(all.length>1&&!loop)"
+                + "pin(all[all.length-1],'#ff6868','End');"
+                + "const bounds=L.latLngBounds(all).pad(.15);"
+                + "window.fitRideRoute=()=>{map.invalidateSize(true);map.fitBounds(bounds,{maxZoom:16})};"
+                + "window.addEventListener('load',()=>requestAnimationFrame(window.fitRideRoute),{once:true});}"
+                + "</script></body></html>";
     }
 }
