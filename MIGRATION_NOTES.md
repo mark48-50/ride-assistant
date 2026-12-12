@@ -100,3 +100,35 @@ Ported by hand into `app/src/main/java/com/example/rideassistant/domain/`: `Spee
 - The golden master is a transcription of the Java service and gauge, not the real classes on a device. Real `SpeedService` behaviour with the Kotlin session is checked in Phase 4 (replay on the phone).
 - `GaugeMotionModel` frame timing on a real display is a Phase 5 measurement.
 - Fixture latitude and longitude are stored with 7 decimals. The 61 encoded route points still match exactly, but a future fixture with a coordinate within 0.005 of a rounding boundary could differ. Not a problem with the current fixtures.
+
+## Phase 3 gate report (data layer, security)
+
+**Result: PASS.** Clean build of debug, release, benchmark and `:benchmark:assemble` succeeded with strict dependency checksums; 107 JVM tests (74 Phase 2 + 33 new) pass; 26 on-device tests pass on the POCO M7 (API 36) against the `.kmig` package only; `tests/golden/` unchanged.
+
+### What was built (`app/src/main/java/.../data/`)
+- `RideDatabase` (Room 2.8.5, schema v1 exported to `app/schemas/`): `rides` (route as binary blob), `ride_checkpoint` (single row, plus `settledKm/settledLitres` so a mid-ride refill is never debited twice), `fuel_ledger` (single row).
+- `RouteCodec`: version byte + varint count + zigzag-varint deltas of `[dt, lat x1e5, lon x1e5, speed x10]`. Round-trips 500 random routes exactly, rejects every truncation/trailing byte, and gives the exact arrays `RideRouteView.Prepared` builds from JSON (on-device test via reflection).
+- `RideRepository`: Flows; `finalizeRide` saves ride + debits tank + deletes checkpoint in ONE transaction; `recoverInterruptedRide`; `logRefill`; `deleteAllRideData` (one transaction). A `failureHook` lets tests throw inside the transaction.
+- `DatabaseKeyStore` + `TinkKeyWrapper` + `RideStore`: random 32-byte key, wrapped with Tink AES-256-GCM under an Android Keystore master key, stored in `noBackupFilesDir`. SQLCipher for Android 4.21.0 opens the DB. Any key/Keystore/open failure returns `StoreState.Failed`; nothing is ever wiped silently. Only `resetEncryptedStore()` deletes, and only when the rider triggers it.
+- `AppSettings` (DataStore; defaults as Java, `adaptive_dial` true), `RideSessionRepository` (StateFlow, replaces the SharedPreferences bus), `CheckpointRecorder` (2-5 s throttle, enforced; latest snapshot only; flush on stop; off main thread), `FuelTracking`/`FuelLedger` (pure port), `FuelReminder` (channel `fuel_reminders`, id 10, one warning until cleared), `AppContainer` (manual DI).
+- Backup: `dataExtractionRules` + `fullBackupContent` exclude every domain; `allowBackup` stays false. Both attributes verified in the merged release manifest. (Phase 1's "release manifest identical to Java" no longer holds, intentionally.)
+
+### Gate evidence
+1. In-memory Room tests (on device): insert, atomic finalise, ledger equals sum of rides over 25 random rides, failure injected at each of 3 points inside finalise rolls back fully and a retry gives one ride / one debit, mid-ride refill debited once, failure during refill and during recovery change nothing, delete-all (and a failed delete-all deletes nothing).
+2. Kill test (real): replayed 150-fix ride, checkpoint saved, `adb shell am force-stop com.example.rideassistant.kmig` mid-ride (instrumentation reported "Process crashed"), relaunch: recovered 149 000 ms / 1.49 km / avg 36 / top 36, exactly one ride, tank debited 0.0244 L once, checkpoint gone; second recovery finds nothing.
+3. Plaintext check on phone (`run-as`, debug package only): `rides.db` header `0e e4 a7 05 ...` (not `SQLite format 3`), all 256 byte values in first 4096 bytes; no `CREATE TABLE`, table names or coordinates (`1297160`, `12.97`, `77.59`) in the DB or its WAL, even with a ride containing a route stored. Plain `SQLiteDatabase` cannot open it. Wrong key, missing key file and damaged key file each give `Failed` with the data intact.
+4. 16 KB alignment: `libsqlcipher.so` PT_LOAD `p_align` = 16384 for all four ABIs (read from the ELF headers of the AAR); `zipalign -c -P 16 -v 4` on the debug APK: "Verification successful", all `.so` OK (sqlcipher, androidx.graphics.path, datastore_shared_counter).
+5. Merged manifest has the new backup rules; `git diff tests/golden` empty.
+
+### Decisions
+- SQLCipher 4.21.0 passed the 16 KB check, so the Tink-application-layer fallback was not needed.
+- Dropped `restoreLegacyRefill`/`replayLitres` (dead: new app ID cannot receive old data). `fuel_model` column kept for forward compatibility. No history importer.
+- No ride data, coordinates or device addresses are logged by the data layer (grep clean).
+- Room Gradle plugin used for schema export; the plain KSP `room.schemaLocation` argument raced between debug and release KSP tasks and produced an empty-file crash.
+- Catalog bumped: Tink 1.24.0, coroutines 1.11.0; added SQLCipher 4.21.0, androidx.sqlite 2.7.1, androidx.test ext 1.3.0.
+
+### Not verified / notes
+- Nothing is wired to the UI or service yet (Phase 4/5). `SpeedService` still uses the Java/SharedPreferences path, so the Kotlin store is exercised by tests only.
+- Debug APK grew to 24.8 MB (four-ABI SQLCipher + Compose debug); R8/ABI filtering is Phase 6.
+- The kill test replays synthetic fixes, not the golden trace, and tests a kill of the instrumented process; a kill during the exact moment of a disk write is covered by the transaction-rollback tests rather than by timing.
+- Real-app 0.8.2 (`com.example.rideassistant`) untouched.

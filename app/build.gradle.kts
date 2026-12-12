@@ -1,6 +1,8 @@
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.compose.compiler)
+    alias(libs.plugins.ksp)
+    alias(libs.plugins.room)
 }
 
 android {
@@ -15,6 +17,7 @@ android {
         targetSdk = 35
         versionCode = 8
         versionName = "0.8.2"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     buildTypes {
@@ -52,6 +55,11 @@ android {
 
 kotlin { jvmToolchain(17) }
 
+room {
+    // One schema folder per build type, committed so a migration can be checked against it.
+    schemaDirectory("$projectDir/schemas")
+}
+
 androidComponents.finalizeDsl { extension ->
     // The profile producer creates additional release-derived targets for its tests.
     // Keep their package on the same isolated benchmark ID as our explicit build type.
@@ -74,5 +82,20 @@ dependencies {
     debugImplementation(libs.profileinstaller)
     implementation(libs.lottie.views)
 
+    implementation(libs.coroutines.android)
+    implementation(libs.room.runtime)
+    implementation(libs.room.ktx)
+    ksp(libs.room.compiler)
+    implementation(libs.datastore)
+    implementation(libs.tink)
+    implementation(libs.sqlcipher)
+    implementation(libs.sqlite)
+
     testImplementation(libs.junit)
+    testImplementation(libs.coroutines.test)
+
+    androidTestImplementation(libs.android.test.runner)
+    androidTestImplementation(libs.android.test.ext)
+    androidTestImplementation(libs.junit)
+    androidTestImplementation(libs.coroutines.test)
 }
