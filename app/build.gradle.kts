@@ -150,13 +150,11 @@ dependencies {
 }
 
 // Phase 5 solid-colour rule: no gradients, shader fills or shadows in the app sources.
-// The Java views are still present until Phase 6 deletes them, so they are the only exception.
 val verifyNoGradients by tasks.registering {
     group = "verification"
     description = "Fails when a gradient, shader fill, tonal elevation or shadow appears in app/src/main."
     val sources = fileTree("src/main") {
         include("**/*.kt", "**/*.java", "**/*.xml")
-        exclude("java/com/example/rideassistant/*.java")
     }
     inputs.files(sources)
     doLast {
