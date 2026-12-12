@@ -41,6 +41,11 @@ class RideRepository(
     private val ledgers get() = db.ledger()
 
     val allRides: Flow<List<RideEntity>> get() = rides.observeAll()
+    val rideRows: Flow<List<RideRow>> get() = rides.observeSummaries()
+
+    /** The saved route of one ride, decoded off the main thread by the caller. */
+    suspend fun routeOf(id: Long): List<com.example.rideassistant.domain.RoutePoint> =
+        rides.routeOf(id)?.let { RouteCodec.decode(it) } ?: emptyList()
     val ledger: Flow<FuelLedger> get() = ledgers.observe().map { it?.toLedger() ?: FuelLedger() }
     val checkpoint: Flow<CheckpointEntity?> get() = checkpoints.observe()
 

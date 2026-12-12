@@ -31,7 +31,7 @@
                 android:fontFamily="sans-serif-condensed"
                 android:textStyle="bold"
                 android:textSize="48sp"
-                android:textColor="#30F2E4"
+                android:textColor="@color/ride_cyan"
                 android:maxLines="1"
                 android:includeFontPadding="false" />
             <TextView
@@ -40,7 +40,7 @@
                 android:layout_marginStart="4dp"
                 android:layout_marginBottom="4dp"
                 android:text="km/h"
-                android:textColor="#30F2E4"
+                android:textColor="@color/ride_cyan"
                 android:textSize="13sp" />
         </LinearLayout>
         <LinearLayout
@@ -56,14 +56,14 @@
                 android:maxLines="2"
                 android:gravity="end"
                 android:textSize="12sp"
-                android:textColor="#ADB9C9" />
+                android:textColor="@color/ride_muted" />
             <Chronometer
                 android:id="@+id/ride_expanded_time"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:fontFamily="monospace"
                 android:textSize="14sp"
-                android:textColor="#F3F6FC" />
+                android:textColor="@color/ride_ink" />
         </LinearLayout>
     </LinearLayout>
     <FrameLayout
@@ -71,14 +71,14 @@
         android:layout_height="1dp"
         android:layout_marginTop="6dp"
         android:layout_marginBottom="4dp"
-        android:background="#34444F" />
+        android:background="@color/ride_notification_rule" />
     <TextView
         android:id="@+id/ride_expanded_distance"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:textSize="14sp"
         android:textStyle="bold"
-        android:textColor="#F3F6FC"
+        android:textColor="@color/ride_ink"
         android:maxLines="1"
         android:ellipsize="end" />
     <TextView
@@ -86,7 +86,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:textSize="12sp"
-        android:textColor="#ADB9C9"
+        android:textColor="@color/ride_muted"
         android:maxLines="1"
         android:ellipsize="end" />
     <TextView
@@ -94,7 +94,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:textSize="12sp"
-        android:textColor="#ADB9C9"
+        android:textColor="@color/ride_muted"
         android:maxLines="1"
         android:ellipsize="end" />
     <TextView
@@ -103,7 +103,7 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="3dp"
         android:textSize="12sp"
-        android:textColor="#30F2E4"
+        android:textColor="@color/ride_cyan"
         android:maxLines="1"
         android:ellipsize="end" />
 </LinearLayout>

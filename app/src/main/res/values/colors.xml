@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Mirrors RideColors.kt for the notification RemoteViews, which cannot read Compose tokens. -->
+<resources>
+    <color name="ride_cyan">#30F2E4</color>
+    <color name="ride_muted">#ADB9C9</color>
+    <color name="ride_ink">#F4F2EC</color>
+    <color name="ride_off_white_100">#F4F2EC</color>
+    <color name="ride_off_white_200">#E8E5DC</color>
+    <color name="ride_off_white_300">#D6D2C6</color>
+    <color name="ride_off_white_400">#B9B5A8</color>
+    <color name="ride_off_white_500">#8C897F</color>
+    <color name="ride_notification_surface">#151B20</color>
+    <color name="ride_notification_stroke">#30424B</color>
+    <color name="ride_notification_rule">#34444F</color>
+</resources>

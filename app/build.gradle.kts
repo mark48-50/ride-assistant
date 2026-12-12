@@ -6,6 +6,8 @@ plugins {
 }
 
 android {
+    // -PtestBuild=benchmark runs the instrumented tests against the minified, non-debuggable build.
+    testBuildType = (findProperty("testBuild") as String?) ?: "debug"
     namespace = "com.example.rideassistant"
     compileSdk {
         version = release(37) { minorApiLevel = 2 }
@@ -14,7 +16,7 @@ android {
     defaultConfig {
         applicationId = namespace
         minSdk = 26
-        targetSdk = 35
+        targetSdk = 36
         versionCode = 8
         versionName = "0.8.2"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -80,19 +82,20 @@ androidComponents.finalizeDsl { extension ->
 }
 
 dependencies {
-    // The Compose compiler plugin runs on every Kotlin file in every variant and refuses to
-    // compile without the runtime on the classpath, even for files that use no Compose (the
-    // pure domain code). The rest of Compose stays debug-only until Phase 5.
+    // Compose UI. No Material library: every surface is a flat colour from RideColors, so no
+    // tonal elevation tint or shadow can appear.
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.runtime)
-
-    debugImplementation(platform(libs.compose.bom))
-    debugImplementation(libs.compose.ui)
-    debugImplementation(libs.compose.material3)
-    debugImplementation(libs.activity.compose)
-    debugImplementation(libs.lifecycle.runtime.compose)
-    debugImplementation(libs.profileinstaller)
+    implementation(libs.compose.ui)
+    implementation(libs.compose.foundation)
+    implementation(libs.activity.compose)
+    implementation(libs.lifecycle.runtime.compose)
+    implementation(libs.lifecycle.viewmodel)
+    implementation(libs.lottie.compose)
     implementation(libs.lottie.views)
+    debugImplementation(libs.profileinstaller)
+    debugImplementation(libs.compose.test.manifest)
+    add("benchmarkImplementation", libs.compose.test.manifest)
 
     implementation(libs.coroutines.android)
     implementation(libs.room.runtime)
@@ -108,8 +111,36 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation(libs.coroutines.test)
 
+    androidTestImplementation(platform(libs.compose.bom))
+    androidTestImplementation(libs.compose.test)
     androidTestImplementation(libs.android.test.runner)
     androidTestImplementation(libs.android.test.ext)
     androidTestImplementation(libs.junit)
     androidTestImplementation(libs.coroutines.test)
 }
+
+// Phase 5 solid-colour rule: no gradients, shader fills or shadows in the app sources.
+// The Java views are still present until Phase 6 deletes them, so they are the only exception.
+val verifyNoGradients by tasks.registering {
+    group = "verification"
+    description = "Fails when a gradient, shader fill, tonal elevation or shadow appears in app/src/main."
+    val sources = fileTree("src/main") {
+        include("**/*.kt", "**/*.java", "**/*.xml")
+        exclude("java/com/example/rideassistant/*.java")
+    }
+    inputs.files(sources)
+    doLast {
+        val banned = Regex(
+            "LinearGradient|RadialGradient|SweepGradient|ComposeShader|BitmapShader|ShaderBrush|\\bShader\\b|" +
+                "Brush\\.\\w*Gradient|<gradient|tonalElevation|Modifier\\.shadow|\\.shadow\\(",
+        )
+        val hits = mutableListOf<String>()
+        sources.forEach { file ->
+            file.readLines().forEachIndexed { index, line ->
+                if (banned.containsMatchIn(line)) hits += "${file.relativeTo(projectDir)}:${index + 1}: ${line.trim()}"
+            }
+        }
+        if (hits.isNotEmpty()) throw GradleException("Gradients or shadows found:\n" + hits.joinToString("\n"))
+    }
+}
+tasks.named("check") { dependsOn(verifyNoGradients) }

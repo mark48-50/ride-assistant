@@ -175,3 +175,87 @@ Ported by hand into `app/src/main/java/com/example/rideassistant/domain/`: `Spee
 ### Notes
 - Java `SpeedService`, `RideAudio`, etc. remain in `main` and in the release manifest until Phase 6; the Kotlin services are registered in the debug manifest only, with `RideApplication` as the debug application class.
 - Phone state: `.kmig` and `.kmig.test` installed; runtime permissions granted to `.kmig` only.
+
+## Phase 5 gate report (Compose UI, solid colours, off-white)
+
+**Result: PASS on the build, tests and gradient checks; two performance targets are NOT met or not demonstrated (listed below), and the side-by-side comparison with the Java screens was not done.** Nothing here was pushed.
+
+### What was built
+- `ui/` is a full Compose rewrite, not a conversion: `RideActivity` (edge-to-edge, status bar hidden, asks for up to 120 Hz), `RideApp` (Ride / Ride Data tabs, layout-offset slide pages for Settings and Trip details, `BackHandler` predictive back, permission launchers), `RideViewModel` (500 ms ticker only while resumed), `screens/` (Dashboard, RideData, TripDetails, Settings, Tutorial, SetupDialogs), `components/` (SpeedGauge as one Canvas with cached static parts and draw-phase-only animation, RideSlider, GlassSwitch, BudsModeSelector, FuelPanel, NowPlayingCard, route canvas and street-map WebView, animated icons, sheets).
+- No Material library, so no tonal elevation tint. `Modifier.shadow` and every gradient or shader API are unused.
+- Tab persistence (`ride_data_open`), return to the dial after 3 s idle, clock = now + 10 min, 500 ms refresh, numbered rides with the eye icon: kept.
+- Platform: `targetSdk 36`, edge-to-edge, content descriptions, 48 dp targets, reduced-motion check (`ValueAnimator.areAnimatorsEnabled`), landscape and large screens use the same layouts.
+
+### Owner-approved differences from the Java build (the only intended ones)
+1. **Settings page**, opened only by the gear icon at the top right of Ride Data. Holds tank capacity, "Steady mileage near 50 km/h (km/L)" (`FuelSettings.economyKmpl`, default 62.5) and "Steady mileage at 70 km/h (km/L)" (`fastKmpl`, default 55), a **How to use** guide (tank capacity, the two mileages, logging a refill by amount in rupees and by litres), a replay-tutorial button, and a Permissions and setup entry.
+2. **First-run tutorial** (six animated steps, Skip / Back / Next, flag `tutorialSeen`), shown before the permission setup sheet.
+3. The dashboard fuel panel no longer opens the tank settings on tap (Settings is reachable only by the gear). The "Log refill" button stays on the dashboard.
+4. **Delete all ride data** in Ride Data (approved addition), with a confirmation dialog.
+5. Location disclosure before the first location permission request, and a notification-listener explanation before the user is sent to its system settings (approved additions).
+6. All gradients replaced by solid colours and the off-white family added (spec Appendix B and C).
+
+### Gradient removal (Appendix B), before and after
+| Site | Java | Kotlin |
+|---|---|---|
+| Slider / switch / buds selector track layers | light-to-dark gradient pairs | solid `0xFF080E14`, `0xFF334352`, `0xFF1C2C39` |
+| Slider fill track, start and end states | colour ramps | solid `0xFF23AD97` / `0xFF9A524A` (fill), `0xFF15332F` / `0xFF3D242A` (track), per-channel midpoints rounded down |
+| Slider thumb | gradient | outer `OffWhite200`, inner `OffWhite300` |
+| Gauge bezel (B3) | radial/sweep ramp | solid `0xFF272F30` |
+| Needle hub (B2) | steel gradient | solid `OffWhite200`, 1.2 hairline `OffWhite400` |
+| Pill surface (B1) | gradient | solid fill plus solid hairline |
+
+Off-white tokens: `OffWhite100 F4F2EC`, `200 E8E5DC`, `300 D6D2C6`, `400 B9B5A8`, `500 8C897F`. `Muted ADBDBA` is kept. The app stays dark.
+
+### Enforcement
+- `:app:verifyNoGradients` (wired into `check`) scans `src/main` Kotlin, Java (excluding the Phase 6-bound `java/com/example/rideassistant/*.java`) and XML for `LinearGradient|RadialGradient|SweepGradient|ComposeShader|BitmapShader|ShaderBrush|Shader|Brush.*Gradient|<gradient|tonalElevation|shadow`. **Passed.** The Java sources still contain 13 hits (GlassSurface.java 4, SpeedGauge.java 9) and are deleted in Phase 6.
+- Pixel tests on the phone (`FlatColorTest`, 4 tests, all pass): slider track and thumb flat; slider, switch and buds selector contain no colour ramp; gauge bezel (four axes, two offsets each) equals `0xFF272F30`; hub radius samples equal `OffWhite200`. A **negative control** draws a real horizontal gradient and checks the same ramp detector flags it, so a pass is not vacuous.
+- Not covered by the pixel test: the launcher art `ride_icon_art.png` (a raster that may contain a gradient) and the Java palettes. See Owner decisions.
+
+### Contrast (WCAG 2.x), computed from the token values
+Text needs 4.5:1, graphics 3:1. All text pairs pass (lowest: `OffWhite500` quiet text on `Back` 5.30:1, `Coral` on `SheetBack` 5.87:1, `Red` on `Back` 6.53:1). Primary text on `Back` is 16.57:1, `Muted` on `Panel` 8.59:1, `Mint` on `Panel` 11.03:1, dark text on the mint button 10.77:1.
+Graphics that pass: needle hub on face 14.46, thumb on track 11.35, slider start fill on track 4.85, cyan and amber routes on the route background 12.18 and 8.70, tick marks 4.57.
+**Graphics below 3:1 (carried over from the Java palette, not changed):** slider track core on panel 1.17, slider end fill on its track 2.48, bezel on back 1.36 and its outline 2.42, dial track on face 1.41, empty tank cell on panel 1.41, panel border `Line` on back 2.24, route contour on its background 1.61. These are decorative or structural surfaces; the information they hold is also carried by the thumb position, the needle, the digits and text labels. Raising them is an owner decision because it changes the look.
+
+### Tests
+- 147 JVM unit tests pass (unchanged count). Instrumented on the phone: 3 `CheckpointRecorderTest`, 7 `EncryptedStoreTest`, 13 `RideRepositoryTest` (3 `KillRecoveryTest` cases are skipped by design), 4 `ServiceReplayTest`, 4 `FlatColorTest`, 11 `ScreensTest`, all pass. `GaugeFrameTimeTest` and `RideUiReplayTest` run only with `-Pandroid.testInstrumentationRunnerArguments.frameTimes=true` / `rideReplay=true`.
+- `ScreensTest` ports the screen-level cases of `DashboardProbe` and `InterfaceMotionProbe`: section order and content, fuel panel and refill sheet (litres from amount and price), now-playing dimmed and live states with the resume countdown, Ride Data list, gear to Settings, eye to Trip details, empty state, Settings fields, validation and How-to-use guide, tutorial six steps then finish, and Settings and dashboard at 200% font scale.
+- **Dropped, with reasons:** `verifySweepInterruption` and `verifyDigitMorphAndRefreshRate` (reflection into the Java `SpeedGauge`; the motion maths is covered by the Phase 2 `GaugeMotionModel` unit tests, the Canvas itself by the frame test); `verifyGpsProcessing`, `verifyLiveAudio`, `verifyFastVolume`, `verifyRideNotification` (service and audio behaviour, covered by the Phase 4 service replay and `RideAudioMachine` tests; the notification was not re-checked in Phase 5); `InterfaceMotionProbe` icon-cue assertions (reflection into the Java `AnimatedIcon`; the Compose icons were checked by eye on the phone, **no automated test replaces them**); `verifyFixedDialAndTrip` Trip details (checked by eye on the phone, including the map, not automated).
+
+### Performance (POCO M7 5G, Android 16, measured here; display supports 120 / 90 / 60 Hz)
+| Measure | Java baseline | Kotlin | Note |
+|---|---|---|---|
+| Cold start, `am start -S -W`, 5 runs | median 3,580 ms (3,725 / 4,755 / 3,580 / 3,445 / 3,488) | 1,522 / 861 / 829 / 837 / 832 ms, median **837 ms** | `.kmigb` benchmark build (not minified, debug-signed) against the Java release build, same phone, measured on different days. First launch includes the tutorial |
+| Memory, `dumpsys meminfo` TOTAL PSS | 100,230 kB | **104,430 kB** (+4.2%) | about 8 s after the fifth launch, dashboard idle. Slightly higher, not lower |
+| Release APK size | 3,458,755 bytes (signed) | **20,953,589 bytes** (unsigned, not minified) | about 6 times larger: Compose, Media3, Room, Lottie, SQLCipher libraries for four ABIs, four dex files. R8 and resource shrinking are Phase 6; re-measure then. Not a like-for-like comparison |
+| Gauge-only animation, 12 s sweep and random-walk speed, 1,450 frames, display at 60 Hz | not measured | UI-thread work p50 3.71 / p95 5.65 ms; GPU p95 7.40 ms; vsync-to-present p50 14.22 / p95 17.85 / p99 19.62 / max 31.97 ms; 1 frame past the platform deadline | **The "p95 frame at or under 8.3 ms at 120 Hz" target is not demonstrated.** UI-thread work and GPU each fit 8.3 ms, but the total present time is above it, and this test ran at 60 Hz because it did not request the high rate |
+| Full-app five-minute replay ride (golden replay x2, real service, 24,073 frames, display at adaptive up to 120 Hz) | not measured | **3 frames past the platform deadline (0.012%)**; UI-thread work p50 5.65 / p95 11.13 ms; present time p95 35.7 ms, max 152 ms | "Zero janky frames" is **not** met (3, plus a 152 ms outlier). The p95 UI-thread work of 11.1 ms is above the 8.3 ms budget of a 120 Hz frame. Cause not yet profiled |
+
+No speed-up is claimed beyond these numbers. Baseline Profile and JankStats were not added in Phase 5 (no profile exists, so startup is not tuned); both belong with the R8 work in Phase 6.
+
+### Gate checklist
+| Item | Status |
+|---|---|
+| `verifyNoGradients` and pixel tests | pass |
+| Probe cases ported or dropped with reasons | done, see Tests |
+| Accessibility and contrast table | done; 8 decorative graphics below 3:1 listed |
+| Release manifest | unchanged: still the Java `MainActivity` and Java services until Phase 6; no replay classes in release |
+| `tests/golden/` | unchanged (`git diff --stat -- tests/golden` empty) |
+| Earlier gates | 147 unit tests, service replay on the phone pass |
+| Screen-by-screen comparison with the Java build | **NOT done.** The Java activity is not exported in the debug build and the `java-baseline` APK was not installed beside the Kotlin one. Screens were checked by eye on the phone against the spec only |
+| Performance targets | cold start met, memory slightly worse, APK larger (pre-R8), 8.3 ms gauge target and zero-jank replay **not met** |
+
+### Not verified in Phase 5
+- Landscape and large screens, reduced motion and predictive-back animation on the device (code is in place; only 200% font is tested).
+- Slider drag to start a ride from the UI (Wi-Fi was off on the phone, which raises the accuracy dialog first), tutorial steps 2 to 6 by eye, and tab persistence across a process restart.
+- High-refresh behaviour was seen only through the frame-metrics counts above.
+- Nothing about earbuds, real GPS or the notification was exercised by hand in this phase.
+
+### Owner decisions (still open)
+Final `applicationId`; neutral map-tile contact URL and User-Agent (currently `RideAssistant/0.8.2` with the repository URL); version name and code; map tile provider; signing plan; privacy-policy host; whether to unify the two Java palettes (`Back/Panel/Line/Muted/Coral` and `SheetBack/SheetPanel/SheetLine/SheetMuted/SheetCoral` are both kept); whether the launcher art `ride_icon_art.png` should be redrawn without a gradient; whether to raise the eight sub-3:1 decorative graphics; pushing, renaming or deleting branches (nothing has been pushed).
+
+### Play requirement note
+Google Play requires new apps and updates to target Android 16 (API 36) or higher from 31 August 2026, and API 37 from August 2027 (developer.android.com/google/play/requirements/target-sdk). `targetSdk` is 36 now; plan the move to 37 before the 2027 date.
+
+### Notes
+- The benchmark build's manifest now launches the Kotlin UI (`.ui.RideActivity`) and Kotlin services so release-like measurements exercise the new app; the release manifest is untouched.
+- `connectedDebugAndroidTest` installs and then uninstalls the suffixed `.kmig` app, which removes its runtime grants and test rides. Install with `installDebug` and grant permissions with `pm grant` (suffixed ID only) before running the service tests. The real `com.example.rideassistant` was never installed over, cleared or uninstalled.

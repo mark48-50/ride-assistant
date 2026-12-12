@@ -42,6 +42,7 @@ class RideEngine(
     private val actions: RideActions,
     private val status: (String?) -> Unit,
     private val onEffect: (Effect, Long) -> Unit = { _, _ -> },
+    private val onBudsMode: (Int) -> Unit = {},
 ) {
     private val session = RideSession(armedAtMs, fuel.economyKmpl, fuel.fastKmpl, clock)
     private var closed = false
@@ -88,7 +89,10 @@ class RideEngine(
     fun budsResult(band: SpeedPolicy.Band, message: String) {
         if (closed) return
         val acknowledged = message == com.example.rideassistant.bluetooth.T200Protocol.ACKNOWLEDGED
-        if (acknowledged) budsMode = band.mode
+        if (acknowledged) {
+            budsMode = band.mode
+            onBudsMode(band.mode)
+        }
         for (effect in session.onBudsResult(band, acknowledged, message, manualOverride)) {
             if (effect is Effect.StatusChanged) status(effect.message)
         }

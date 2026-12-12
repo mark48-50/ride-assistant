@@ -64,6 +64,7 @@ class SpeedService : Service() {
     private var repository: RideRepository? = null
     private var refresh: Job? = null
     private var fuel = FuelSettings()
+    private var holdingBluetooth = false
 
     private object SystemClockSource : Clock {
         override fun elapsedRealtimeMs() = SystemClock.elapsedRealtime()
@@ -107,7 +108,10 @@ class SpeedService : Service() {
         val t200 = T200Controller()
         val ride = RideAudio(
             this, music, bluetooth::hasHeadphoneOutput, { container.selectedMusicPackage }, handler,
-        ) { /* The resume window is kept inside the machine now; nothing else reads it. */ }
+        ) { until -> container.session.setResumeUntil(until ?: 0L) }
+        bluetooth.acquire()
+        holdingBluetooth = true
+        scope.launch { container.session.userControls.collect { ride.machine.userControl() } }
         audio = ride
         val probe = overrides?.probe ?: object : EnvironmentProbe {
             private val manager = getSystemService(AudioManager::class.java)
@@ -131,10 +135,13 @@ class SpeedService : Service() {
             armedAt, SystemClockSource, fuel,
             publish = { container.session.publish(it) },
             probe = probe, actions = actions,
-            status = { /* Shown by the UI in Phase 5. */ },
+            status = { container.session.setStatus(it ?: "") },
             onEffect = { effect, at -> overrides?.onEffect?.invoke(effect, at) },
+            onBudsMode = { container.session.setBudsMode(it) },
         )
         engine = running
+        // The rider's Auto switch lives in the session so the screen can flip it.
+        scope.launch { container.session.manualOverride.collect { running.manualOverride = it } }
         val gps = overrides?.locationSource?.invoke(armedAt) ?: PlatformLocationSource(this)
         source = gps
         refresh = scope.launch { refreshLoop() }
@@ -187,6 +194,7 @@ class SpeedService : Service() {
             finish()
             audio?.machine?.let { handler.post { it.close() } }
             engine?.close()
+            if (holdingBluetooth) container.bluetooth.release()
             scope.cancel()
             engineThread.quitSafely()
             container.session.clear()

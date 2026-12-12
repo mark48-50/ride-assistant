@@ -1,0 +1,184 @@
+package com.example.rideassistant.ui
+
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onAllNodesWithText
+import com.example.rideassistant.data.FuelLedger
+import com.example.rideassistant.data.FuelSettings
+import com.example.rideassistant.ui.components.FuelPanel
+import com.example.rideassistant.ui.components.GaugeState
+import com.example.rideassistant.ui.components.NowPlayingCard
+import com.example.rideassistant.ui.components.RefillSheet
+import com.example.rideassistant.ui.screens.Dashboard
+import com.example.rideassistant.ui.screens.DashboardActions
+import com.example.rideassistant.ui.screens.RideDataScreen
+import com.example.rideassistant.ui.screens.SettingsScreen
+import com.example.rideassistant.ui.screens.Tutorial
+import com.example.rideassistant.ui.theme.RideTheme
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+
+/**
+ * Compose ports of the Java `DashboardProbe` and `InterfaceMotionProbe` cases that exercise screens.
+ * Cases that drove Java view internals through reflection, or the service and audio stack, are
+ * covered by the Phase 2 to 4 JVM and on-phone tests and are listed in MIGRATION_NOTES.md.
+ */
+class ScreensTest {
+    @get:Rule val rule = createComposeRule()
+
+    private val noActions = DashboardActions({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {})
+
+    private val ride = RideItem(1, 1, 1_760_000_000_000, 1_760_000_900_000, 900_000, 3.99, 37.0, 85.0, 0.08, 8.65, true)
+
+    @Test fun dashboardSectionOrder() {
+        rule.setContent {
+            RideTheme {
+                Dashboard(DashboardUi(clock = "9:30 am"), GaugeState(), NowPlayingUi(), { 0L }, noActions)
+            }
+        }
+        rule.onNodeWithText("Ride Assistant").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Adaptive dial on").assertIsDisplayed()
+        rule.onNodeWithText("9:30 am").assertIsDisplayed()
+        rule.onNodeWithText("Fuel unknown").assertIsDisplayed()
+        rule.onNodeWithTag("ride_slider").assertIsDisplayed()
+    }
+
+    @Test fun fuelPanelShowsReadingAndOpensRefill() {
+        var opened = 0
+        rule.setContent {
+            RideTheme {
+                FuelPanel(FuelUi(tank = "7.5 / 12 L", range = "Refill soon\n120 km remaining", low = true, capacityL = 12f, remainingL = 7.5f, scaleEnd = "12 L"), { opened++ })
+            }
+        }
+        rule.onNodeWithText("7.5 / 12 L").assertIsDisplayed()
+        rule.onNodeWithText("Refill soon\n120 km remaining").assertIsDisplayed()
+        rule.onNodeWithText("Log refill").performClick()
+        assertEquals(1, opened)
+    }
+
+    @Test fun refillSheetComputesLitresFromAmountAndPrice() {
+        var saved: List<Any>? = null
+        rule.setContent {
+            RideTheme {
+                RefillSheet(100f, 30f, false, {}) { byAmount, quantity, price, alert, start -> saved = listOf(byAmount, quantity, price, alert, start) }
+            }
+        }
+        rule.onNodeWithText("Save refill").assertIsNotEnabled()
+        rule.onNodeWithContentDescription("Amount paid (₹)").performTextInput("500")
+        rule.onNodeWithText("5.00 L").assertIsDisplayed()
+        rule.onNodeWithText("Save refill").assertIsEnabled().performClick()
+        assertEquals(listOf<Any>(true, 500.0, 100.0, 30.0, -1.0), saved)
+    }
+
+    @Test fun nowPlayingCardIsDimmedWithoutEarbuds() {
+        rule.setContent {
+            RideTheme { NowPlayingCard(NowPlayingUi(), 0, { 0L }, {}, {}, {}, {}, {}, {}) }
+        }
+        rule.onNodeWithText("Connect earbuds for music controls").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Next track").assertIsNotEnabled()
+        rule.onNodeWithContentDescription("Previous track").assertIsNotEnabled()
+    }
+
+    @Test fun nowPlayingCardShowsTrackAndResumeCountdown() {
+        rule.setContent {
+            RideTheme {
+                NowPlayingCard(
+                    NowPlayingUi(musicEnabled = true, hasAccess = true, hasController = true, heading = "Now playing", title = "Song", artist = "Artist", source = "Player", canNext = true, durationMs = 180_000),
+                    65_000, { 30_000L }, {}, {}, {}, {}, {}, {},
+                )
+            }
+        }
+        rule.onNodeWithText("Song").assertIsDisplayed()
+        rule.onNodeWithText("Artist").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Next track").assertIsEnabled()
+        rule.onNodeWithText("Auto resume on move · 1:05").assertIsDisplayed()
+    }
+
+    @Test fun rideDataListsRidesAndOpensSettingsFromTheGear() {
+        var settings = 0
+        var opened: RideItem? = null
+        rule.setContent {
+            RideTheme { RideDataScreen(DashboardUi(), listOf(ride), false, { opened = it }, { settings++ }, {}) }
+        }
+        rule.onNodeWithText("Ride 1", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("3.99 km").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Settings").performClick()
+        assertEquals(1, settings)
+        rule.onNodeWithContentDescription("View ride 1 details").performClick()
+        assertEquals(1L, opened?.id)
+    }
+
+    @Test fun rideDataEmptyState() {
+        rule.setContent { RideTheme { RideDataScreen(DashboardUi(), emptyList(), false, {}, {}, {}) } }
+        rule.onNodeWithText("No rides yet").assertIsDisplayed()
+    }
+
+    @Test fun settingsHoldsTheMileageFieldsAndTheHowToGuide() {
+        var saved: List<Double?>? = null
+        rule.setContent {
+            RideTheme {
+                SettingsScreen(FuelLedger(), FuelSettings(), { c, e, f, p, r, l -> saved = listOf(c, e, f, p, r, l) }, {}, {}, {})
+            }
+        }
+        rule.onNodeWithText("Steady mileage near 50 km/h (km/L)").assertIsDisplayed()
+        rule.onNodeWithText("Steady mileage at 70 km/h (km/L)").assertIsDisplayed()
+        rule.onNodeWithText("How to use").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Log a refill by amount (₹)").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Log a refill by litres").performScrollTo().assertIsDisplayed()
+        // The capacity is blank, so saving shows the validation message and saves nothing.
+        rule.onNodeWithTag("settings_save").performScrollTo().performClick()
+        rule.onNodeWithText("Enter a positive capacity").performScrollTo().assertIsDisplayed()
+        assertTrue(saved == null)
+        rule.onNodeWithContentDescription("Tank capacity (L)").performTextInput("12")
+        rule.onNodeWithTag("settings_save").performScrollTo().performClick()
+        assertEquals(12.0, saved?.get(0)!!, 0.0)
+    }
+
+    @Test fun settingsStaysReachableAtTwiceTheFontSize() {
+        rule.setContent {
+            val density = androidx.compose.ui.platform.LocalDensity.current
+            androidx.compose.runtime.CompositionLocalProvider(
+                androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(density.density, 2f),
+            ) {
+                RideTheme { SettingsScreen(FuelLedger(), FuelSettings(), { _, _, _, _, _, _ -> }, {}, {}, {}) }
+            }
+        }
+        rule.onNodeWithText("Steady mileage at 70 km/h (km/L)").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("settings_save").performScrollTo().assertIsDisplayed().assertIsEnabled()
+    }
+
+    @Test fun dashboardKeepsItsControlsAtTwiceTheFontSize() {
+        rule.setContent {
+            val density = androidx.compose.ui.platform.LocalDensity.current
+            androidx.compose.runtime.CompositionLocalProvider(
+                androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(density.density, 2f),
+            ) {
+                RideTheme { Dashboard(DashboardUi(clock = "9:30 am"), GaugeState(), NowPlayingUi(), { 0L }, noActions) }
+            }
+        }
+        rule.onNodeWithText("Log refill").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test fun tutorialWalksSixStepsThenFinishes() {
+        var finished = 0
+        rule.setContent { RideTheme { Tutorial({ finished++ }) } }
+        rule.onNodeWithText("Step 1 of 6").assertIsDisplayed()
+        repeat(5) { rule.onNodeWithTag("tutorial_next").performClick() }
+        rule.onNodeWithText("Step 6 of 6").assertIsDisplayed()
+        assertEquals(0, finished)
+        rule.onNodeWithText("Get started").performClick()
+        assertEquals(1, finished)
+        assertTrue(rule.onAllNodesWithText("Skip").fetchSemanticsNodes().isNotEmpty())
+    }
+}

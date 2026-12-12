@@ -90,6 +90,13 @@ interface RideDao {
     @Query("SELECT * FROM rides ORDER BY id ASC")
     suspend fun all(): List<RideEntity>
 
+    /** The list screen needs no route bytes, so it never loads them. */
+    @Query("SELECT id, startWallMs, endWallMs, durationMs, distanceKm, averageKmh, topKmh, fuelLitres, fuelCost FROM rides ORDER BY id ASC")
+    fun observeSummaries(): Flow<List<RideRow>>
+
+    @Query("SELECT route FROM rides WHERE id = :id")
+    suspend fun routeOf(id: Long): ByteArray?
+
     @Query("SELECT COUNT(*) FROM rides")
     suspend fun count(): Int
 
@@ -141,3 +148,16 @@ abstract class RideDatabase : RoomDatabase() {
         const val FILE_NAME = "rides.db"
     }
 }
+
+/** A ride as the list shows it: everything except the route bytes. */
+data class RideRow(
+    val id: Long,
+    val startWallMs: Long,
+    val endWallMs: Long,
+    val durationMs: Long,
+    val distanceKm: Double,
+    val averageKmh: Double,
+    val topKmh: Double,
+    val fuelLitres: Double?,
+    val fuelCost: Double?,
+)

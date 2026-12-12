@@ -29,49 +29,76 @@ class BluetoothAudio(context: Context) {
 
     @Volatile
     private var proxies = ProfileProxies()
+    private val lock = Any()
+    private var holders = 0
+    private var listener: BluetoothProfile.ServiceListener? = null
 
-    /** Opens both profile proxies while collected and closes them when collection ends. */
-    val profiles: Flow<ProfileProxies> = callbackFlow {
-        val adapter = adapter()
-        if (adapter == null) {
-            trySend(ProfileProxies())
-            awaitClose { }
-            return@callbackFlow
+    /**
+     * Opens the A2DP and headset proxies for the first holder and closes them when the last one
+     * lets go. The service holds them for a ride and the dashboard holds them while visible, so
+     * neither can pull the proxies out from under the other.
+     */
+    fun acquire() = synchronized(lock) {
+        if (holders++ == 0) openProxies()
+    }
+
+    /** Reopen the proxies, for after the rider allows Nearby devices. */
+    fun reopen() = synchronized(lock) {
+        if (holders > 0) {
+            closeProxies()
+            openProxies()
         }
+    }
+
+    private fun openProxies() {
+        val adapter = adapter() ?: return
         var media: BluetoothProfile? = null
         var headset: BluetoothProfile? = null
-        fun publish() {
-            proxies = ProfileProxies(media, headset)
-            trySend(proxies)
-        }
-        val listener = object : BluetoothProfile.ServiceListener {
+        val service = object : BluetoothProfile.ServiceListener {
             override fun onServiceConnected(profile: Int, proxy: BluetoothProfile) {
                 if (profile == BluetoothProfile.A2DP) media = proxy
                 if (profile == BluetoothProfile.HEADSET) headset = proxy
-                publish()
+                proxies = ProfileProxies(media, headset)
             }
 
             override fun onServiceDisconnected(profile: Int) {
                 if (profile == BluetoothProfile.A2DP) media = null
                 if (profile == BluetoothProfile.HEADSET) headset = null
-                publish()
+                proxies = ProfileProxies(media, headset)
             }
         }
+        listener = service
         try {
-            adapter.getProfileProxy(app, listener, BluetoothProfile.A2DP)
-            adapter.getProfileProxy(app, listener, BluetoothProfile.HEADSET)
+            adapter.getProfileProxy(app, service, BluetoothProfile.A2DP)
+            adapter.getProfileProxy(app, service, BluetoothProfile.HEADSET)
         } catch (_: SecurityException) {
-            trySend(ProfileProxies())
+            // Nearby devices is not allowed yet. Callers see "not connected", as before.
         }
-        awaitClose {
-            try {
-                media?.let { adapter.closeProfileProxy(BluetoothProfile.A2DP, it) }
-                headset?.let { adapter.closeProfileProxy(BluetoothProfile.HEADSET, it) }
-            } catch (_: SecurityException) {
-                // Nothing to release without the permission.
-            }
-            proxies = ProfileProxies()
+    }
+
+    fun release() = synchronized(lock) {
+        if (holders > 0 && --holders == 0) closeProxies()
+    }
+
+    private fun closeProxies() {
+        val adapter = adapter()
+        val current = proxies
+        proxies = ProfileProxies()
+        listener = null
+        if (adapter == null) return
+        try {
+            current.media?.let { adapter.closeProfileProxy(BluetoothProfile.A2DP, it) }
+            current.headset?.let { adapter.closeProfileProxy(BluetoothProfile.HEADSET, it) }
+        } catch (_: SecurityException) {
+            // Nothing to release without the permission.
         }
+    }
+
+    /** Holds the proxies while collected. Emits the current proxies once. */
+    val profiles: Flow<ProfileProxies> = callbackFlow {
+        acquire()
+        trySend(proxies)
+        awaitClose { release() }
     }
 
     /** The connected, bonded T200, or null. Without the Nearby devices permission this is null. */

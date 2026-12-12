@@ -26,6 +26,7 @@ class AppSettings(private val store: DataStore<Preferences>) {
     val adaptiveDial: Flow<Boolean> = store.data.map { it[ADAPTIVE_DIAL] ?: true }
     val rideDataOpen: Flow<Boolean> = store.data.map { it[RIDE_DATA_OPEN] ?: false }
     val setupSeen: Flow<Boolean> = store.data.map { it[SETUP_SEEN] ?: false }
+    val tutorialSeen: Flow<Boolean> = store.data.map { it[TUTORIAL_SEEN] ?: false }
     val fuelNotificationPrompted: Flow<Boolean> = store.data.map { it[FUEL_NOTIFICATION_PROMPTED] ?: false }
 
     /** The package of the chosen music player, or null for "follow the active player". */
@@ -48,6 +49,7 @@ class AppSettings(private val store: DataStore<Preferences>) {
     suspend fun setAdaptiveDial(value: Boolean) = store.edit { it[ADAPTIVE_DIAL] = value }
     suspend fun setRideDataOpen(value: Boolean) = store.edit { it[RIDE_DATA_OPEN] = value }
     suspend fun setSetupSeen(value: Boolean) = store.edit { it[SETUP_SEEN] = value }
+    suspend fun setTutorialSeen(value: Boolean) = store.edit { it[TUTORIAL_SEEN] = value }
     suspend fun setFuelNotificationPrompted(value: Boolean) = store.edit { it[FUEL_NOTIFICATION_PROMPTED] = value }
 
     suspend fun setSelectedMusicPackage(value: String?) = store.edit {
@@ -76,6 +78,7 @@ class AppSettings(private val store: DataStore<Preferences>) {
         val ADAPTIVE_DIAL = booleanPreferencesKey("adaptive_dial")
         val RIDE_DATA_OPEN = booleanPreferencesKey("ride_data_open")
         val SETUP_SEEN = booleanPreferencesKey("setup_seen")
+        val TUTORIAL_SEEN = booleanPreferencesKey("tutorial_seen")
         val FUEL_NOTIFICATION_PROMPTED = booleanPreferencesKey("fuel_notification_prompted")
         val SELECTED_MUSIC_PACKAGE = stringPreferencesKey("selected_music_package")
         val ECONOMY = floatPreferencesKey("bike_economy_kmpl")

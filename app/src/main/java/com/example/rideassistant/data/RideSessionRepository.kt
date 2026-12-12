@@ -19,24 +19,59 @@ class RideSessionRepository {
     private val state = MutableStateFlow<RideSnapshot?>(null)
     val snapshot: StateFlow<RideSnapshot?> = state.asStateFlow()
 
-    @Volatile
-    private var armed = false
+    private val armedState = MutableStateFlow(false)
+
+    /** True from arming until the ride ends, even before the first fix. */
+    val armedFlow: StateFlow<Boolean> = armedState.asStateFlow()
 
     /** True from arming until the ride ends, even before the first fix. Replaces `SpeedService.hasRunningSession()`. */
-    val running: Boolean get() = armed
+    val running: Boolean get() = armedState.value
+
+    private val budsModeState = MutableStateFlow(0)
+    private val manualState = MutableStateFlow(false)
+    private val statusState = MutableStateFlow("")
+    private val resumeState = MutableStateFlow(0L)
+
+    /** The earbud mode last confirmed by the buds, or 0. */
+    val budsMode: StateFlow<Int> = budsModeState.asStateFlow()
+
+    /** True when the rider chose a mode by hand, so automation stays out of the way. */
+    val manualOverride: StateFlow<Boolean> = manualState.asStateFlow()
+
+    /** The ride's current status line (an earbud result, for instance), or empty. */
+    val status: StateFlow<String> = statusState.asStateFlow()
+
+    /** Elapsed-realtime moment when the music resume window ends, or 0 when there is none. */
+    val resumeUntilMs: StateFlow<Long> = resumeState.asStateFlow()
+
+    private val controlEvents = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 8)
+
+    /** Fires when the rider takes manual control of the music, so the ride clears its pause. */
+    val userControls: kotlinx.coroutines.flow.SharedFlow<Unit> = controlEvents
+
+    fun userControl() { controlEvents.tryEmit(Unit) }
 
     fun arm() {
-        armed = true
+        armedState.value = true
     }
 
     fun publish(snapshot: RideSnapshot) {
         state.value = snapshot
     }
 
-    /** The ride ended: no longer armed, no live snapshot. */
+    fun setBudsMode(mode: Int) { budsModeState.value = mode }
+    fun setManualOverride(manual: Boolean) { manualState.value = manual }
+    fun setStatus(message: String) { statusState.value = message }
+    fun setResumeUntil(untilMs: Long) { resumeState.value = untilMs }
+
+    /** The ride ended: no longer armed, no live snapshot, nothing left of the ride's side state. */
     fun clear() {
-        armed = false
+        armedState.value = false
         state.value = null
+        budsModeState.value = 0
+        manualState.value = false
+        statusState.value = ""
+        resumeState.value = 0L
     }
 }
 
