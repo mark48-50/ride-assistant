@@ -1,0 +1,251 @@
+{
+  "formatVersion": 1,
+  "database": {
+    "version": 1,
+    "identityHash": "1b02ea30efa4693dc4455021d0f16d8b",
+    "entities": [
+      {
+        "tableName": "rides",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `startWallMs` INTEGER NOT NULL, `endWallMs` INTEGER NOT NULL, `durationMs` INTEGER NOT NULL, `distanceKm` REAL NOT NULL, `averageKmh` REAL NOT NULL, `topKmh` REAL NOT NULL, `fuelLitres` REAL, `fuelCost` REAL, `fuelModel` INTEGER, `route` BLOB NOT NULL)",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "startWallMs",
+            "columnName": "startWallMs",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "endWallMs",
+            "columnName": "endWallMs",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "durationMs",
+            "columnName": "durationMs",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "distanceKm",
+            "columnName": "distanceKm",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "averageKmh",
+            "columnName": "averageKmh",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "topKmh",
+            "columnName": "topKmh",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "fuelLitres",
+            "columnName": "fuelLitres",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "fuelCost",
+            "columnName": "fuelCost",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "fuelModel",
+            "columnName": "fuelModel",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "route",
+            "columnName": "route",
+            "affinity": "BLOB",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_rides_startWallMs",
+            "unique": false,
+            "columnNames": [
+              "startWallMs"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_rides_startWallMs` ON `${TABLE_NAME}` (`startWallMs`)"
+          }
+        ]
+      },
+      {
+        "tableName": "ride_checkpoint",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER NOT NULL, `armedAtMs` INTEGER NOT NULL, `movingSinceMs` INTEGER NOT NULL, `rideStartWallMs` INTEGER NOT NULL, `lastFixMs` INTEGER NOT NULL, `distanceKm` REAL NOT NULL, `averageKmh` REAL NOT NULL, `topKmh` REAL NOT NULL, `fuelLitres` REAL, `fuelPrice` REAL NOT NULL, `fuelModel` INTEGER NOT NULL, `settledKm` REAL NOT NULL, `settledLitres` REAL NOT NULL, `savedAtWallMs` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "armedAtMs",
+            "columnName": "armedAtMs",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "movingSinceMs",
+            "columnName": "movingSinceMs",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "rideStartWallMs",
+            "columnName": "rideStartWallMs",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "lastFixMs",
+            "columnName": "lastFixMs",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "distanceKm",
+            "columnName": "distanceKm",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "averageKmh",
+            "columnName": "averageKmh",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "topKmh",
+            "columnName": "topKmh",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "fuelLitres",
+            "columnName": "fuelLitres",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "fuelPrice",
+            "columnName": "fuelPrice",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "fuelModel",
+            "columnName": "fuelModel",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "settledKm",
+            "columnName": "settledKm",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "settledLitres",
+            "columnName": "settledLitres",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "savedAtWallMs",
+            "columnName": "savedAtWallMs",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        }
+      },
+      {
+        "tableName": "fuel_ledger",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER NOT NULL, `remainingL` REAL, `capacityL` REAL, `lastRefillL` REAL NOT NULL, `refillAtMs` INTEGER, `kmSinceRefill` REAL NOT NULL, `litresSinceRefill` REAL NOT NULL, `warned` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "remainingL",
+            "columnName": "remainingL",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "capacityL",
+            "columnName": "capacityL",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "lastRefillL",
+            "columnName": "lastRefillL",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "refillAtMs",
+            "columnName": "refillAtMs",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "kmSinceRefill",
+            "columnName": "kmSinceRefill",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "litresSinceRefill",
+            "columnName": "litresSinceRefill",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "warned",
+            "columnName": "warned",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        }
+      }
+    ],
+    "setupQueries": [
+      "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '1b02ea30efa4693dc4455021d0f16d8b')"
+    ]
+  }
+}

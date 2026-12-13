@@ -47,4 +47,3 @@ function render(){let max=$('#adaptive').getAttribute('aria-pressed')==='true'?6
 setInterval(()=>{if(!riding)return;elapsed++;speed+=(Math.max(0,32+Math.sin(elapsed/4)*19)-speed)*.28;distance+=speed/3600;peak=Math.max(peak,speed);render()},1000);render();
 </script></body></html>
 
-

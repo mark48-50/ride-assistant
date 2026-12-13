@@ -1,0 +1,12 @@
+# Used only for instrumented tests against the minified benchmark build (-PtestBuild=benchmark).
+-keep class com.example.rideassistant.** { *; }
+-keep class androidx.test.** { *; }
+-keep class androidx.tracing.** { *; }
+-dontwarn androidx.test.**
+-keep class kotlin.** { *; }
+-keep class kotlinx.** { *; }
+-dontwarn kotlin.**
+-dontwarn kotlinx.**
+-keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod
+-keep class org.junit.** { *; }
+-dontwarn org.junit.**
