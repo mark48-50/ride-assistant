@@ -37,6 +37,7 @@ class RideUiReplayTest {
         runBlocking {
             container.settings.setTutorialSeen(true)
             container.settings.setSetupSeen(true)
+            container.settings.setBikeSetupSeen(true)
             (container.store.open() as StoreState.Ready).repository.deleteAllRideData()
         }
         val events = mutableListOf<String>()

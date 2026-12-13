@@ -45,6 +45,7 @@ class SeedRideTest {
         runBlocking {
             container.settings.setTutorialSeen(true)
             container.settings.setSetupSeen(true)
+            container.settings.setBikeSetupSeen(true)
             val repository = (container.store.open() as StoreState.Ready).repository
             repository.deleteAllRideData()
             repository.finalizeRide(NewRide(start, start + t, t, 11.8, 36.5, 68.0, 0.2, 111f, route))

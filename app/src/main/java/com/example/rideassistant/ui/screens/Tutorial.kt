@@ -4,7 +4,8 @@ import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateRectAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
@@ -82,7 +83,7 @@ private val steps = listOf(
             "Drag it back to the left, or slide again, to end the ride.",
     ),
     Step(
-        listOf(TutorialSpot.Adaptive, TutorialSpot.Dial),
+        listOf(TutorialSpot.Adaptive, TutorialSpot.Dial, TutorialSpot.Clock),
         "Read the speed dial",
         "The big dial shows your speed. With Adaptive on, it starts at 0–60 and widens to 90 or 120 when you ride faster. " +
             "Tap Adaptive at the top right to keep it fixed at 0–120.",
@@ -97,7 +98,7 @@ private val steps = listOf(
         listOf(TutorialSpot.Refill),
         "Log a refill",
         "After filling up, tap Log refill. Choose Amount (₹) and type what you paid, or choose Litres and type what the pump showed. " +
-            "The sheet shows the litres added before you save.",
+            "The sheet shows the litres added before you save. Choose Filled to the top when the tank is full: after two such fills Ride Assistant works out your bike's mileage by itself.",
     ),
     Step(
         listOf(TutorialSpot.Music),
@@ -176,48 +177,58 @@ fun Tutorial(onFinish: () -> Unit, modifier: Modifier = Modifier) {
         )
     }
 
-    // The highlighted region, in this overlay's own coordinates, with a little breathing room.
+    // The highlighted region, in this overlay's own coordinates, with a little breathing room. It is
+    // read live, so while the screen scrolls the ring stays glued to the part it points at.
     val target: Rect? = step.spots.mapNotNull { spots.bounds[it] }.takeIf { it.isNotEmpty() && area.width > 0 }?.let { parts ->
         val pad = with(density) { 8.dp.toPx() }
         val edge = with(density) { 3.dp.toPx() }
         Rect(
-            maxOf(edge, parts.minOf { it.left } - origin.x - pad), parts.minOf { it.top } - origin.y - pad,
+            maxOf(edge, parts.minOf { it.left } - origin.x - pad),
+            maxOf(edge, parts.minOf { it.top } - origin.y - pad),
             minOf(area.width - edge, parts.maxOf { it.right } - origin.x + pad),
-            minOf(if (area.height > 0) area.height - edge else Float.MAX_VALUE, parts.maxOf { it.bottom } - origin.y + pad),
+            minOf(area.height - edge, parts.maxOf { it.bottom } - origin.y + pad),
         )
     }
-    val spotRect by animateRectAsState(target ?: Rect.Zero, tween(if (animate) 380 else 0), label = "spot")
 
     // The card sits at the bottom, except on the last step whose target is the tab bar.
     val cardOnTop = step.spots.first() == TutorialSpot.Tabs
 
-    // Scroll the real screen just far enough that the highlighted part is clear of the card. The
-    // measurements change while it scrolls, so look again a few times until it has settled.
+    // Each step first dims the whole screen, scrolls the real screen just far enough that the part is
+    // clear of the card, and only then lets the ring in. Nothing travels across the screen, so the ring
+    // can never cut a widget in half while it moves.
     val latestTarget by androidx.compose.runtime.rememberUpdatedState(target)
     val latestCard by androidx.compose.runtime.rememberUpdatedState(cardHeight)
-    val located = target != null
-    LaunchedEffect(index, located, cardHeight > 0) {
-        if (cardOnTop) { if (animate) scroll.animateScrollTo(0) else scroll.scrollTo(0); return@LaunchedEffect }
-        repeat(6) {
-            val spot = latestTarget ?: return@LaunchedEffect
-            if (latestCard == 0) return@LaunchedEffect
-            val margin = with(density) { 20.dp.toPx() }
-            val pad = with(density) { 8.dp.toPx() }
-            val limit = area.height - latestCard - with(density) { 12.dp.toPx() } - margin
-            val top = spot.top + pad
-            val bottom = spot.bottom - pad
-            val delta = when {
-                bottom > limit -> minOf(bottom - limit, top - margin)
-                top < margin -> top - margin
-                else -> 0f
+    val ready = target != null && cardHeight > 0
+    var revealed by remember { mutableStateOf(false) }
+    LaunchedEffect(index, ready) {
+        revealed = false
+        if (!ready) return@LaunchedEffect
+        val slide = tween<Float>(if (animate) 340 else 0, easing = FastOutSlowInEasing)
+        if (cardOnTop) {
+            if (scroll.value != 0) scroll.animateScrollTo(0, slide)
+        } else {
+            repeat(3) {
+                val spot = latestTarget ?: return@LaunchedEffect
+                val margin = with(density) { 20.dp.toPx() }
+                val pad = with(density) { 8.dp.toPx() }
+                val limit = area.height - latestCard - with(density) { 12.dp.toPx() } - margin
+                val top = spot.top + pad
+                val bottom = spot.bottom - pad
+                val delta = when {
+                    bottom > limit -> minOf(bottom - limit, top - margin)
+                    top < margin -> top - margin
+                    else -> 0f
+                }
+                val want = (scroll.value + delta).toInt().coerceIn(0, scroll.maxValue)
+                if (Math.abs(delta) < 4f || want == scroll.value) return@repeat
+                scroll.animateScrollTo(want, slide)
+                delay(60)
             }
-            if (Math.abs(delta) < 4f) return@LaunchedEffect
-            val want = (scroll.value + delta).toInt().coerceIn(0, scroll.maxValue)
-            if (want == scroll.value) return@LaunchedEffect
-            if (animate) scroll.animateScrollTo(want) else scroll.scrollTo(want)
-            delay(90)
         }
+        delay(if (animate) 80 else 0)
+        revealed = true
     }
+    val lit by animateFloatAsState(if (revealed) 1f else 0f, tween(if (animate) 260 else 0, easing = FastOutSlowInEasing), label = "lit")
 
     val pulse = if (animate) {
         rememberInfiniteTransition(label = "tutorial").animateFloat(
@@ -252,10 +263,13 @@ fun Tutorial(onFinish: () -> Unit, modifier: Modifier = Modifier) {
                 },
         ) {
             drawRect(RideColors.TutorialScrim)
-            if (target != null) {
+            val spot = target
+            if (spot != null && lit > 0f) {
+                // The opening eases in from slightly larger, like a lens closing on the part.
+                val shown = spot.inflate((1f - lit) * 18.dp.toPx())
                 val corner = CornerRadius(16.dp.toPx())
-                drawRoundRect(Color.Black, spotRect.topLeft, Size(spotRect.width, spotRect.height), corner, blendMode = BlendMode.Clear)
-                drawRoundRect(RideColors.Mint.copy(alpha = pulse), spotRect.topLeft, Size(spotRect.width, spotRect.height), corner, style = Stroke(2.5.dp.toPx()))
+                drawRoundRect(Color.Black.copy(alpha = lit), shown.topLeft, Size(shown.width, shown.height), corner, blendMode = BlendMode.DstOut)
+                drawRoundRect(RideColors.Mint.copy(alpha = pulse * lit), shown.topLeft, Size(shown.width, shown.height), corner, style = Stroke(2.5.dp.toPx()))
             }
         }
         // The explanation.

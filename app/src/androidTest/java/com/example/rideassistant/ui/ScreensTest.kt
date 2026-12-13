@@ -18,6 +18,7 @@ import com.example.rideassistant.ui.components.FuelPanel
 import com.example.rideassistant.ui.components.GaugeState
 import com.example.rideassistant.ui.components.NowPlayingCard
 import com.example.rideassistant.ui.components.RefillSheet
+import com.example.rideassistant.ui.screens.BikeSetupDialog
 import com.example.rideassistant.ui.screens.Dashboard
 import com.example.rideassistant.ui.screens.DashboardActions
 import com.example.rideassistant.ui.screens.RideDataScreen
@@ -71,14 +72,14 @@ class ScreensTest {
         var saved: List<Any>? = null
         rule.setContent {
             RideTheme {
-                RefillSheet(100f, 30f, false, {}) { byAmount, quantity, price, alert, start -> saved = listOf(byAmount, quantity, price, alert, start) }
+                RefillSheet(100f, 30f, false, false, {}) { byAmount, quantity, price, alert, start, full -> saved = listOf(byAmount, quantity, price, alert, start, full) }
             }
         }
         rule.onNodeWithText("Save refill").assertIsNotEnabled()
         rule.onNodeWithContentDescription("Amount paid (₹)").performTextInput("500")
         rule.onNodeWithText("5.00 L").assertIsDisplayed()
         rule.onNodeWithText("Save refill").assertIsEnabled().performClick()
-        assertEquals(listOf<Any>(true, 500.0, 100.0, 30.0, -1.0), saved)
+        assertEquals(listOf<Any>(true, 500.0, 100.0, 30.0, -1.0, false), saved)
     }
 
     @Test fun nowPlayingCardIsDimmedWithoutEarbuds() {
@@ -124,11 +125,61 @@ class ScreensTest {
         rule.onNodeWithText("No rides yet").assertIsDisplayed()
     }
 
+    @Test fun refillSheetPassesTheFilledToTheTopChoice() {
+        var full: Boolean? = null
+        rule.setContent {
+            RideTheme { RefillSheet(100f, 30f, false, true, {}) { _, _, _, _, _, f -> full = f } }
+        }
+        rule.onNodeWithText("Two in a row", substring = true).assertIsDisplayed()
+        rule.onNodeWithContentDescription("Amount paid (₹)").performTextInput("500")
+        rule.onNodeWithText("Filled to the top").performScrollTo().performClick()
+        rule.onNodeWithText("Save refill").performScrollTo().performClick()
+        assertEquals(true, full)
+    }
+
+    @Test fun bikeQuestionsAskTankFuelAndMileageAndNeedTheTankSize() {
+        var saved: List<Double?>? = null
+        var skipped = 0
+        rule.setContent {
+            RideTheme { BikeSetupDialog(0f, { c, l, m -> saved = listOf(c, l, m) }, { skipped++ }) }
+        }
+        rule.onNodeWithText("Set up your bike").assertIsDisplayed()
+        rule.onNodeWithText("1. How much petrol does the tank hold? (L)").assertIsDisplayed()
+        rule.onNodeWithText("2. How much petrol is in the tank now? (L)").assertIsDisplayed()
+        rule.onNodeWithText("3. What mileage does your bike give?").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Save and continue").performScrollTo().performClick()
+        rule.onNodeWithText("Enter the tank size in litres").assertIsDisplayed()
+        assertTrue(saved == null)
+        rule.onNodeWithContentDescription("1. How much petrol does the tank hold? (L)").performTextInput("12")
+        rule.onNodeWithText("The tank is full right now").performScrollTo().performClick()
+        rule.onNodeWithContentDescription("Mileage (km/L)").performScrollTo().performTextInput("48")
+        rule.onNodeWithText("Save and continue").performScrollTo().performClick()
+        assertEquals(listOf<Double?>(12.0, 12.0, 48.0), saved)
+        assertEquals(0, skipped)
+    }
+
+    @Test fun bikeQuestionsLetTheRiderSayTheyDoNotKnowTheMileage() {
+        var saved: List<Double?>? = null
+        rule.setContent { RideTheme { BikeSetupDialog(0f, { c, l, m -> saved = listOf(c, l, m) }, {}) } }
+        rule.onNodeWithContentDescription("1. How much petrol does the tank hold? (L)").performTextInput("10")
+        rule.onNodeWithText("Not sure").performScrollTo().performClick()
+        rule.onNodeWithText("Ride Assistant can work it out", substring = true).performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Save and continue").performScrollTo().performClick()
+        assertEquals(listOf<Double?>(10.0, null, null), saved)
+    }
+
+    @Test fun bikeQuestionsCanBeSkipped() {
+        var skipped = 0
+        rule.setContent { RideTheme { BikeSetupDialog(0f, { _, _, _ -> }, { skipped++ }) } }
+        rule.onNodeWithText("Skip for now").performScrollTo().performClick()
+        assertEquals(1, skipped)
+    }
+
     @Test fun settingsHoldsTheMileageFieldsAndTheHowToGuide() {
         var saved: List<Double?>? = null
         rule.setContent {
             RideTheme {
-                SettingsScreen(FuelLedger(), FuelSettings(), { c, e, f, p, r, l -> saved = listOf(c, e, f, p, r, l) }, {}, {}, {})
+                SettingsScreen(FuelLedger(), FuelSettings(), false, { c, e, f, p, r, l, _ -> saved = listOf(c, e, f, p, r, l) }, {}, {}, {})
             }
         }
         rule.onNodeWithText("Steady mileage near 50 km/h (km/L)").assertIsDisplayed()
@@ -151,7 +202,7 @@ class ScreensTest {
             androidx.compose.runtime.CompositionLocalProvider(
                 androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(density.density, 2f),
             ) {
-                RideTheme { SettingsScreen(FuelLedger(), FuelSettings(), { _, _, _, _, _, _ -> }, {}, {}, {}) }
+                RideTheme { SettingsScreen(FuelLedger(), FuelSettings(), false, { _, _, _, _, _, _, _ -> }, {}, {}, {}) }
             }
         }
         rule.onNodeWithText("Steady mileage at 70 km/h (km/L)").performScrollTo().assertIsDisplayed()

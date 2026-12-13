@@ -33,6 +33,7 @@ import com.example.rideassistant.data.FuelLedger
 import com.example.rideassistant.data.FuelSettings
 import com.example.rideassistant.domain.IconConfig
 import com.example.rideassistant.ui.components.AnimatedIcon
+import com.example.rideassistant.ui.components.Choice
 import com.example.rideassistant.ui.components.RideButton
 import com.example.rideassistant.ui.components.RideField
 import com.example.rideassistant.ui.parseNumber
@@ -48,7 +49,8 @@ import com.example.rideassistant.ui.theme.RideText
 fun SettingsScreen(
     ledger: FuelLedger,
     fuel: FuelSettings,
-    onSave: (capacity: Double, economy: Double, fast: Double, price: Double, reminderKm: Double, level: Double?) -> Unit,
+    learnMileage: Boolean,
+    onSave: (capacity: Double, economy: Double, fast: Double, price: Double, reminderKm: Double, level: Double?, learn: Boolean) -> Unit,
     onBack: () -> Unit,
     onReplayTutorial: () -> Unit,
     onOpenSetup: () -> Unit,
@@ -61,6 +63,7 @@ fun SettingsScreen(
     var price by rememberSaveable { mutableStateOf(printable(fuel.pricePerL)) }
     var reminder by rememberSaveable { mutableStateOf(printable(fuel.reminderKm)) }
     var level by rememberSaveable { mutableStateOf(ledger.remainingL?.takeIf { it >= 0 }?.let { String.format(java.util.Locale.US, "%.1f", it) } ?: "") }
+    var learn by rememberSaveable { mutableStateOf(learnMileage) }
     var errors by remember { mutableStateOf(mapOf<String, String>()) }
     var saved by remember { mutableStateOf(false) }
 
@@ -80,6 +83,21 @@ fun SettingsScreen(
             Modifier.padding(top = 2.dp), style = RideText.body(13, RideColors.Muted),
         )
         RideField("Tank capacity (L)", capacity, { capacity = it; saved = false }, placeholder = "e.g. 12", error = errors["capacity"])
+        BasicText("Do you know your bike's mileage?", Modifier.padding(top = 14.dp), style = RideText.body(14, RideColors.SheetMuted))
+        Row(
+            Modifier.padding(top = 6.dp).fillMaxWidth()
+                .background(RideColors.Back, RoundedCornerShape(24.dp))
+                .border(1.dp, RideColors.Line, RoundedCornerShape(24.dp)),
+        ) {
+            Choice("I know it", !learn, Modifier.weight(1f)) { learn = false; saved = false }
+            Choice("Learn it from my fills", learn, Modifier.weight(1f)) { learn = true; saved = false }
+        }
+        if (learn) {
+            BasicText(
+                "Ride Assistant measures your mileage when you fill to the top twice. The figures below are its starting guess and update by themselves.",
+                Modifier.padding(top = 4.dp), style = RideText.body(13, RideColors.Muted),
+            )
+        }
         RideField("Steady mileage near 50 km/h (km/L)", economy, { economy = it; saved = false }, placeholder = "62.5", error = errors["economy"])
         RideField("Steady mileage at 70 km/h (km/L)", fast, { fast = it; saved = false }, placeholder = "55", error = errors["fast"])
         RideField("Petrol price (₹/L)", price, { price = it; saved = false }, placeholder = "111", error = errors["price"])
@@ -106,7 +124,7 @@ fun SettingsScreen(
                 found["level"] = "Update the fuel level to fit the tank"
             }
             errors = found
-            if (found.isEmpty()) { onSave(tank, eco, quick, litrePrice, alert, levelValue); saved = true }
+            if (found.isEmpty()) { onSave(tank, eco, quick, litrePrice, alert, levelValue, learn); saved = true }
         }
         if (saved) BasicText("Saved", Modifier.padding(top = 6.dp), style = RideText.body(14, RideColors.Mint, bold = true))
 
@@ -127,6 +145,12 @@ fun SettingsScreen(
                 "uses more petrol in the estimate. The default is 55.",
         )
         Guide(
+            "Don't know your mileage?",
+            "Choose \"Learn it from my fills\". Fill the tank to the top and log it with \"Filled to the top\" (or set the fuel level " +
+                "to the tank size above). Slide to start every ride. At your next fill to the top, log it the same way and Ride Assistant " +
+                "divides the distance by the litres to find your real mileage, then updates both figures. It needs at least 30 km between the two fills.",
+        )
+        Guide(
             "Log a refill by amount (₹)",
             "On the Ride tab, tap Log refill and choose Amount. Type the rupees you paid and the petrol price per litre. " +
                 "Litres added is the amount divided by the price, and the sheet shows it before you save.",
@@ -137,7 +161,7 @@ fun SettingsScreen(
         )
         Guide(
             "Fuel in the tank and the reminder",
-            "If Ride Assistant does not know your fuel level, enter it once, or fill to the top and log that refill. " +
+            "If Ride Assistant does not know your fuel level, enter it once, or fill to the top and log that refill with \"Filled to the top\". " +
                 "\"Remind me at\" is how many kilometres of petrol are left when you want the nudge.",
         )
         Section("Help")

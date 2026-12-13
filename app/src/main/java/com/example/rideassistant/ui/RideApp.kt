@@ -57,6 +57,7 @@ import com.example.rideassistant.ui.components.RideButton
 import com.example.rideassistant.ui.components.SheetText
 import com.example.rideassistant.ui.components.ThemedDialog
 import com.example.rideassistant.ui.screens.AccuracyDialog
+import com.example.rideassistant.ui.screens.BikeSetupDialog
 import com.example.rideassistant.ui.screens.Dashboard
 import com.example.rideassistant.ui.screens.DashboardActions
 import com.example.rideassistant.ui.screens.DeleteAllDialog
@@ -76,7 +77,7 @@ import com.example.rideassistant.ui.theme.RideText
 import com.example.rideassistant.ui.theme.RideTheme
 import com.example.rideassistant.ui.theme.motionAllowed
 
-private enum class Overlay { None, Setup, LocationDisclosure, MusicExplain, PlayerPicker, Refill, LowFuel, DeleteAll }
+private enum class Overlay { None, BikeSetup, Setup, LocationDisclosure, MusicExplain, PlayerPicker, Refill, LowFuel, DeleteAll }
 
 /** The whole app: two tabs, Trip details and Settings on top, and the dialogs. */
 @Composable
@@ -92,6 +93,9 @@ fun RideApp(vm: RideViewModel = viewModel()) {
     val fuelSettings by vm.fuelSettings.collectAsState()
     val tutorialSeen by vm.tutorialSeen.collectAsState()
     val setupSeen by vm.setupSeen.collectAsState()
+    val bikeSetupSeen by vm.bikeSetupSeen.collectAsState()
+    val learnMileage by vm.learnMileage.collectAsState()
+    var mileageNote by remember { mutableStateOf<UiEvent.Mileage?>(null) }
     val persistedTab by vm.rideDataOpen.collectAsState()
 
     var tabData by rememberSaveable { mutableStateOf<Boolean?>(null) }
@@ -136,12 +140,14 @@ fun RideApp(vm: RideViewModel = viewModel()) {
                 UiEvent.RequestNotifications -> if (Build.VERSION.SDK_INT >= 33) notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                 UiEvent.PickAudioFile -> audioLauncher.launch(arrayOf("audio/*"))
                 UiEvent.ShowLowFuel -> if (overlay == Overlay.None) overlay = Overlay.LowFuel
+                is UiEvent.Mileage -> mileageNote = event
             }
         }
     }
-    // The first run: tutorial, then the permission sheet.
-    LaunchedEffect(tutorialSeen, setupSeen) {
-        if (tutorialSeen == true && setupSeen == false) { vm.setSetupSeen(); overlay = Overlay.Setup }
+    // The first run: tutorial, then the bike questions, then the permission sheet.
+    LaunchedEffect(tutorialSeen, bikeSetupSeen, setupSeen) {
+        if (tutorialSeen == true && bikeSetupSeen == false) overlay = Overlay.BikeSetup
+        else if (tutorialSeen == true && bikeSetupSeen == true && setupSeen == false) { vm.setSetupSeen(); overlay = Overlay.Setup }
     }
 
     BackHandler(trip != null || tripId != null) { tripId = null }
@@ -188,7 +194,7 @@ fun RideApp(vm: RideViewModel = viewModel()) {
                 // because a WebView inside a layer (as AnimatedContent makes) stops painting.
                 SlideOver(settingsOpen) {
                     SettingsScreen(
-                        ledger, fuelSettings, vm::saveTank, { settingsOpen = false },
+                        ledger, fuelSettings, learnMileage, vm::saveTank, { settingsOpen = false },
                         { replayTutorial = true }, { overlay = Overlay.Setup },
                     )
                 }
@@ -205,6 +211,11 @@ fun RideApp(vm: RideViewModel = viewModel()) {
 
         when (overlay) {
             Overlay.None -> Unit
+            Overlay.BikeSetup -> BikeSetupDialog(
+                ledger.capacityL ?: 0f,
+                onSave = { capacity, level, mileage -> vm.saveBike(capacity, level, mileage); overlay = Overlay.None },
+                onSkip = { vm.setBikeSetupSeen(); overlay = Overlay.None },
+            )
             Overlay.Setup -> SetupDialog(setup, setupActions) { overlay = Overlay.None; vm.refreshSetup() }
             Overlay.LocationDisclosure -> LocationDisclosure(
                 onContinue = {
@@ -220,10 +231,16 @@ fun RideApp(vm: RideViewModel = viewModel()) {
             Overlay.PlayerPicker -> PlayerPicker(vm, { overlay = Overlay.None }, { overlay = Overlay.None; audioLauncher.launch(arrayOf("audio/*")) })
             Overlay.Refill -> RefillSheet(
                 fuelSettings.pricePerL, fuelSettings.reminderKm, ledger.remainingL == null || (ledger.remainingL ?: -1f) < 0,
-                { overlay = Overlay.None }, vm::logRefill,
+                learnMileage, { overlay = Overlay.None }, vm::logRefill,
             )
             Overlay.LowFuel -> LowFuelDialog(ui.fuel.rangeKm, { overlay = Overlay.Refill }, { overlay = Overlay.None })
             Overlay.DeleteAll -> DeleteAllDialog({ vm.deleteAllRideData() }, { overlay = Overlay.None })
+        }
+        mileageNote?.let { note ->
+            ThemedDialog(note.title, { mileageNote = null }) {
+                SheetText(note.body, size = 15)
+                RideButton("OK", Modifier.padding(top = 6.dp), primary = true) { mileageNote = null }
+            }
         }
         accuracy?.let { warning ->
             AccuracyDialog(

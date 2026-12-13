@@ -28,6 +28,7 @@ import com.example.rideassistant.data.RideUsage
 import com.example.rideassistant.data.StoreState
 import com.example.rideassistant.domain.DialRange
 import com.example.rideassistant.domain.FuelEstimate
+import com.example.rideassistant.domain.MileageLearning
 import com.example.rideassistant.domain.RideSnapshot
 import com.example.rideassistant.service.SpeedService
 import com.example.rideassistant.ui.components.GaugeState
@@ -57,6 +58,9 @@ import java.time.ZoneId
  * for the clock, the duration and the "GPS signal lost" timeout). Disk and Bluetooth work never
  * runs on the main thread.
  */
+/** A tank level this close to the capacity counts as full. */
+private const val FULL_TOLERANCE_L = 0.05
+
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class RideViewModel(app: Application) : AndroidViewModel(app) {
     private val container = (app as RideApplication).container
@@ -97,6 +101,8 @@ class RideViewModel(app: Application) : AndroidViewModel(app) {
         .stateIn(viewModelScope, SharingStarted.Eagerly, FuelLedger())
     val tutorialSeen: StateFlow<Boolean?> = settings.tutorialSeen.map<Boolean, Boolean?> { it }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
     val setupSeen: StateFlow<Boolean?> = settings.setupSeen.map<Boolean, Boolean?> { it }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    val bikeSetupSeen: StateFlow<Boolean?> = settings.bikeSetupSeen.map<Boolean, Boolean?> { it }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    val learnMileage: StateFlow<Boolean> = settings.learnMileage.stateIn(viewModelScope, SharingStarted.Eagerly, false)
     val rideDataOpen: StateFlow<Boolean?> = settings.rideDataOpen.map<Boolean, Boolean?> { it }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
     fun setRideDataOpen(open: Boolean) { viewModelScope.launch { settings.setRideDataOpen(open) } }
 
@@ -340,29 +346,89 @@ class RideViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- fuel ------------------------------------------------------------------------------
 
-    fun logRefill(byAmount: Boolean, quantity: Double, price: Double, alertKm: Double, startingFuel: Double) {
+    fun logRefill(byAmount: Boolean, quantity: Double, price: Double, alertKm: Double, startingFuel: Double, fullTank: Boolean) {
         val litres = FuelEstimate.refillLitres(byAmount, quantity, price)
         viewModelScope.launch(Dispatchers.IO) {
             val repository = repo.value ?: return@launch
-            repository.logRefill(litres, startingFuel, System.currentTimeMillis())
-            val next = fuelSettings.value.copy(pricePerL = price.toFloat(), reminderKm = alertKm.toFloat())
+            val before = repository.logRefill(litres, startingFuel, System.currentTimeMillis())
+            var next = fuelSettings.value.copy(pricePerL = price.toFloat(), reminderKm = alertKm.toFloat())
+            val learning = settings.learnMileage.first()
+            val chained = settings.lastFillFull.first()
+            if (fullTank && learning) {
+                if (!chained) {
+                    events.trySend(UiEvent.Mileage(
+                        "Full tank saved",
+                        "This fill is your starting point. Ride as usual and slide to start every ride. " +
+                            "At your next fill to the top, switch on \"Filled to the top\" again and Ride Assistant works out your mileage.",
+                    ))
+                } else {
+                    when (val result = MileageLearning.fromFullTanks(next.economyKmpl, next.fastKmpl, before.km, before.estimatedLitres, litres.toFloat())) {
+                        is MileageLearning.Result.Success -> {
+                            val l = result.learned
+                            next = next.copy(economyKmpl = l.economy, fastKmpl = l.fast)
+                            events.trySend(UiEvent.Mileage(
+                                "Mileage learned",
+                                String.format(java.util.Locale.getDefault(), "Your bike did about %.1f km/L over %.0f km. ", l.kmpl, l.km) +
+                                    "Ride Assistant now uses this for the tank bar and the kilometres left. You can adjust it in Settings.",
+                            ))
+                        }
+                        is MileageLearning.Result.Refused -> events.trySend(UiEvent.Mileage(
+                            if (result.reason == MileageLearning.Refusal.TooLittleRiding) "Not enough riding yet" else "That did not add up",
+                            if (result.reason == MileageLearning.Refusal.TooLittleRiding) {
+                                String.format(java.util.Locale.getDefault(), "Ride Assistant tracked only %.0f km since your last fill. It needs at least %.0f km. ", result.km, MileageLearning.MIN_KM) +
+                                    "Your mileage is unchanged; this fill is the new starting point."
+                            } else {
+                                "The distance and the litres do not match a normal bike. Slide to start every ride and fill to the top both times. Your mileage is unchanged."
+                            },
+                        ))
+                    }
+                }
+            }
+            if (fullTank) repository.currentLedger().capacityL?.let { repository.correctTankLevel(it.toDouble(), System.currentTimeMillis()) }
+            settings.setLastFillFull(fullTank)
             settings.setFuelSettings(next)
             FuelReminder(getApplication(), repository).check(next)
             if (repository.currentLedger().remainingL != null && needsNotificationPrompt()) events.trySend(UiEvent.RequestNotifications)
         }
     }
 
-    fun saveTank(capacity: Double, economy: Double, fast: Double, price: Double, reminderKm: Double, level: Double?) {
+    fun saveTank(capacity: Double, economy: Double, fast: Double, price: Double, reminderKm: Double, level: Double?, learn: Boolean) {
         viewModelScope.launch(Dispatchers.IO) {
             val repository = repo.value ?: return@launch
             repository.setTankCapacity(capacity.toFloat())
             settings.setFuelSettings(FuelSettings(economy.toFloat(), fast.toFloat(), price.toFloat(), reminderKm.toFloat()))
+            settings.setLearnMileage(learn)
             if (level != null && level.toFloat() != repository.currentLedger().remainingL) {
                 repository.correctTankLevel(level, System.currentTimeMillis())
+                settings.setLastFillFull(level >= capacity - FULL_TOLERANCE_L)
             }
             FuelReminder(getApplication(), repository).check(fuelSettings.value)
         }
     }
+
+    /**
+     * The one-time bike questions. [mileage] null means the rider does not know it, so refills
+     * to the top will teach the app. A level that fills the tank is the starting point for that.
+     */
+    fun saveBike(capacity: Double, level: Double?, mileage: Double?) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val repository = repo.value ?: return@launch
+            repository.setTankCapacity(capacity.toFloat())
+            val current = fuelSettings.value
+            if (mileage != null) {
+                settings.setFuelSettings(current.copy(economyKmpl = mileage.toFloat(), fastKmpl = MileageLearning.fastFor(mileage.toFloat())))
+            }
+            settings.setLearnMileage(mileage == null)
+            if (level != null) {
+                repository.correctTankLevel(level, System.currentTimeMillis())
+                settings.setLastFillFull(level >= capacity - FULL_TOLERANCE_L)
+            }
+            settings.setBikeSetupSeen(true)
+            FuelReminder(getApplication(), repository).check(fuelSettings.value)
+        }
+    }
+
+    fun setBikeSetupSeen() { viewModelScope.launch { settings.setBikeSetupSeen(true) } }
 
     fun deleteAllRideData() {
         viewModelScope.launch(Dispatchers.IO) {

@@ -132,9 +132,11 @@ fun RefillSheet(
     price: Float,
     reminderKm: Float,
     askStartingFuel: Boolean,
+    learning: Boolean,
     onDismiss: () -> Unit,
-    onSave: (byAmount: Boolean, quantity: Double, price: Double, alertKm: Double, startingFuel: Double) -> Unit,
+    onSave: (byAmount: Boolean, quantity: Double, price: Double, alertKm: Double, startingFuel: Double, fullTank: Boolean) -> Unit,
 ) {
+    var fullTank by rememberSaveable { mutableStateOf(false) }
     var byAmount by rememberSaveable { mutableStateOf(true) }
     var amountDraft by rememberSaveable { mutableStateOf("") }
     var litresDraft by rememberSaveable { mutableStateOf("") }
@@ -164,6 +166,20 @@ fun RefillSheet(
         if (askStartingFuel) {
             RideField("Fuel in tank before refill (L)", startText, { startText = it; startError = null }, placeholder = "Optional · enter 0 if empty", error = startError)
         }
+        BasicText("Did you fill the tank to the top?", Modifier.padding(top = 14.dp), style = RideText.body(14, RideColors.SheetMuted))
+        Row(
+            Modifier.padding(top = 6.dp).fillMaxWidth()
+                .background(RideColors.Back, RoundedCornerShape(24.dp))
+                .border(1.dp, RideColors.Line, RoundedCornerShape(24.dp)),
+        ) {
+            Choice("Not full", !fullTank, Modifier.weight(1f)) { fullTank = false }
+            Choice("Filled to the top", fullTank, Modifier.weight(1f)) { fullTank = true }
+        }
+        BasicText(
+            if (learning) "Fill to the top and choose this each time. Two in a row let Ride Assistant work out your bike's mileage by itself."
+            else "Choose this if you filled to the top. It also sets the tank bar to full.",
+            Modifier.padding(top = 4.dp), style = RideText.body(12, RideColors.SheetMuted),
+        )
         RideField("Remind me at (km left)", alertText, { alertText = it; alertError = null }, placeholder = "30", error = alertError)
         Row(Modifier.padding(top = 12.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             BasicText("Fuel added", Modifier.weight(1f), style = RideText.body(16, RideColors.SheetMuted))
@@ -177,14 +193,14 @@ fun RefillSheet(
                 existing = parseNumber(startText)
                 if (!(existing >= 0 && existing + fuel <= Float.MAX_VALUE)) { startError = "Enter a valid fuel level"; return@RideButton }
             }
-            onSave(byAmount, parseNumber(quantity), perLitre, alert, existing)
+            onSave(byAmount, parseNumber(quantity), perLitre, alert, existing, fullTank)
             onDismiss()
         }
     }
 }
 
 @Composable
-private fun Choice(text: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+internal fun Choice(text: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
     Box(
         modifier
             .heightIn(min = 48.dp)

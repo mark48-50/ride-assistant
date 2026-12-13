@@ -144,6 +144,20 @@ class RideRepositoryTest {
     }
 
     @Test
+    fun aRefillReturnsTheRidingSinceTheLastFillSoMileageCanBeLearned() = runBlocking {
+        tank(10.0)                                             // a full tank is the starting point
+        beginAndProgress(60.0, 1.0)                            // 60 km, the estimate says 1.0 L
+        repo.finalizeRide(ride(60.0, 1.0))
+        val stretch = repo.logRefill(added = 1.2, startingFuel = 0.0, nowMs = 5000)
+        assertEquals(60f, stretch.km, 1e-3f)
+        assertEquals(1.0f, stretch.estimatedLitres, 1e-3f)
+        val learned = (com.example.rideassistant.domain.MileageLearning.fromFullTanks(62.5f, 55f, stretch.km, stretch.estimatedLitres, 1.2f)
+            as com.example.rideassistant.domain.MileageLearning.Result.Success).learned
+        assertEquals(50f, learned.kmpl, 0.05f)                 // 60 km on 1.2 L
+        assertEquals(0f, repo.currentLedger().kmSinceRefill)   // the next stretch starts from zero
+    }
+
+    @Test
     fun aKillDuringARefillChangesNothing() = runBlocking {
         tank(5.0)
         beginAndProgress(4.0, 0.1)

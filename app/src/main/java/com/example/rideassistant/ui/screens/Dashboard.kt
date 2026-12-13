@@ -78,7 +78,7 @@ class DashboardActions(
 private val earbudModes = listOf("Noise cancel", "Normal", "Transparency")
 
 /** Parts of the home screen the first-run tutorial can point at. */
-enum class TutorialSpot { Adaptive, Dial, Fuel, Refill, Slider, Music, Earbuds, Tabs }
+enum class TutorialSpot { Adaptive, Dial, Clock, Fuel, Refill, Slider, Music, Earbuds, Tabs }
 
 /** Where each [TutorialSpot] is on screen, in root coordinates. Filled by layout, read by the tutorial. */
 class TutorialSpots {
@@ -131,7 +131,7 @@ fun Dashboard(
         Box(spots.at(TutorialSpot.Dial).fillMaxWidth().height(226.dp).padding(top = 4.dp), contentAlignment = Alignment.Center) {
             SpeedGauge(gauge, Modifier.fillMaxWidth().height(226.dp))
         }
-        ClockRow(ui)
+        ClockRow(ui, spots.at(TutorialSpot.Clock))
         FuelPanel(ui.fuel, actions.onLogRefill, spots.at(TutorialSpot.Fuel).padding(top = 8.dp), spots.at(TutorialSpot.Refill))
         RideSlider(ui.riding, actions.onToggleRide, spots.at(TutorialSpot.Slider).padding(top = 10.dp).fillMaxWidth().height(64.dp).testTag("ride_slider"))
         NowPlayingCard(
@@ -164,8 +164,8 @@ private fun Header(ui: DashboardUi, onAdaptive: () -> Unit, adaptiveSpot: Modifi
 }
 
 @Composable
-private fun ClockRow(ui: DashboardUi) {
-    Row(Modifier.fillMaxWidth().padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+private fun ClockRow(ui: DashboardUi, spot: Modifier = Modifier) {
+    Row(spot.fillMaxWidth().padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
         AnimatedIcon(IconConfig.CLOCK, RideColors.Mint, Modifier.size(22.dp), cue = ui.cueClock)
         BasicText(ui.clock, Modifier.padding(start = 6.dp), style = RideText.numeric(15))
         BasicText(

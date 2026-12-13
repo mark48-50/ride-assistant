@@ -88,6 +88,9 @@ sealed interface UiEvent {
     data object RequestNotifications : UiEvent
     data object PickAudioFile : UiEvent
     data object ShowLowFuel : UiEvent
+
+    /** A short message about the mileage Ride Assistant just worked out, or why it could not. */
+    data class Mileage(val title: String, val body: String) : UiEvent
 }
 
 internal fun metric(value: Float, suffix: String, decimals: Int = 1): String =

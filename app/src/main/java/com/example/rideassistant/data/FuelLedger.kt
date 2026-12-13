@@ -31,6 +31,9 @@ data class FuelSettings(
     val reminderKm: Float = FuelEstimate.DEFAULT_REMINDER_KM,
 )
 
+/** The riding since the last refill, read at the moment a new refill is logged. */
+data class TankStretch(val km: Float, val estimatedLitres: Float)
+
 /** One finished ride's contribution to the daily-usage maths. */
 data class RideUsage(val startMs: Long, val endMs: Long, val distanceKm: Double)
 

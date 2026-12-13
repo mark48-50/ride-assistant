@@ -170,8 +170,8 @@ class RideRepository(
      * Log a refill. If a ride is in progress its fuel used so far is settled onto the tank
      * first, so the rest of the ride debits the new fill, as the Java per-fix accounting did.
      */
-    suspend fun logRefill(added: Double, startingFuel: Double, nowMs: Long) {
-        db.withTransaction {
+    suspend fun logRefill(added: Double, startingFuel: Double, nowMs: Long): TankStretch {
+        return db.withTransaction {
             val checkpoint = checkpoints.get()
             var ledger = currentLedger()
             if (checkpoint != null) {
@@ -184,6 +184,7 @@ class RideRepository(
             }
             failureHook("refill-before-ledger")
             ledgers.upsert(FuelTracking.logRefill(ledger, added, startingFuel, nowMs).toEntity())
+            TankStretch(ledger.kmSinceRefill, ledger.litresSinceRefill)
         }
     }
 
