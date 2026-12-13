@@ -265,10 +265,10 @@ private fun PlayerPicker(vm: RideViewModel, onDismiss: () -> Unit, onPickFile: (
 }
 
 @Composable
-private fun TabBar(rideData: Boolean, onSelect: (Boolean) -> Unit) {
+internal fun TabBar(rideData: Boolean, rideDataTab: Modifier = Modifier, onSelect: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().height(56.dp).background(RideColors.Panel)) {
         Tab("Ride", !rideData, Modifier.weight(1f)) { onSelect(false) }
-        Tab("Ride Data", rideData, Modifier.weight(1f)) { onSelect(true) }
+        Tab("Ride Data", rideData, Modifier.weight(1f).then(rideDataTab)) { onSelect(true) }
     }
 }
 

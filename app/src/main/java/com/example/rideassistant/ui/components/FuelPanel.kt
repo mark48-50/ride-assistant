@@ -44,7 +44,7 @@ import java.util.Locale
 
 /** The petrol panel on the dashboard. Reading, "Log refill", days left, and the segmented tank bar. */
 @Composable
-fun FuelPanel(fuel: FuelUi, onLogRefill: () -> Unit, modifier: Modifier = Modifier) {
+fun FuelPanel(fuel: FuelUi, onLogRefill: () -> Unit, modifier: Modifier = Modifier, refillModifier: Modifier = Modifier) {
     val warn = fuel.low
     Column(
         modifier
@@ -63,7 +63,7 @@ fun FuelPanel(fuel: FuelUi, onLogRefill: () -> Unit, modifier: Modifier = Modifi
                 }
             }
             Box(
-                Modifier
+                refillModifier
                     .heightIn(min = 48.dp)
                     .background(RideColors.Back, RoundedCornerShape(8.dp))
                     .border(1.dp, RideColors.Cyan, RoundedCornerShape(8.dp))

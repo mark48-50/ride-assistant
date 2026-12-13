@@ -170,15 +170,32 @@ class ScreensTest {
         rule.onNodeWithText("Log refill").performScrollTo().assertIsDisplayed()
     }
 
-    @Test fun tutorialWalksSixStepsThenFinishes() {
+    @Test fun tutorialWalksSevenStepsThenFinishes() {
         var finished = 0
         rule.setContent { RideTheme { Tutorial({ finished++ }) } }
-        rule.onNodeWithText("Step 1 of 6").assertIsDisplayed()
-        repeat(5) { rule.onNodeWithTag("tutorial_next").performClick() }
-        rule.onNodeWithText("Step 6 of 6").assertIsDisplayed()
+        rule.onNodeWithText("Step 1 of 7").assertIsDisplayed()
+        repeat(6) { rule.onNodeWithTag("tutorial_next").performClick() }
+        rule.onNodeWithText("Step 7 of 7").assertIsDisplayed()
         assertEquals(0, finished)
         rule.onNodeWithText("Get started").performClick()
         assertEquals(1, finished)
         assertTrue(rule.onAllNodesWithText("Skip").fetchSemanticsNodes().isNotEmpty())
+    }
+
+    /** The tutorial is drawn over the real home screen, not over a blank page. */
+    @Test fun tutorialShowsTheRealHomeScreenUnderTheOverlay() {
+        rule.setContent { RideTheme { Tutorial({}) } }
+        rule.onNodeWithTag("tutorial").assertIsDisplayed()
+        rule.onNodeWithText("Slide to start a ride").assertIsDisplayed()
+        rule.onNodeWithText("Step 1 of 7").assertIsDisplayed()
+    }
+
+    @Test fun earbudSelectorShowsEveryChoiceAndMarksTheSelectedOne() {
+        rule.setContent {
+            RideTheme { Dashboard(DashboardUi(clock = "9:30 am", budsConnected = true, confirmedIndex = 1), GaugeState(), NowPlayingUi(), { 0L }, noActions) }
+        }
+        rule.onNodeWithText("Noise cancel").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Normal").assertIsDisplayed()
+        rule.onNodeWithText("Transparency").assertIsDisplayed()
     }
 }

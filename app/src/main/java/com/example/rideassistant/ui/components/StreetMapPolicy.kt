@@ -22,14 +22,16 @@ object StreetMapPolicy {
     const val TILE_HOST = "tile.openstreetmap.org"
 
     /**
-     * Base URL given to `loadDataWithBaseURL`; it becomes the page origin and the Referer for tile
-     * requests. PLACEHOLDER until the owner supplies a neutral contact URL (see MIGRATION_NOTES.md).
+     * The owner's neutral contact page, or null until there is one. When set it becomes the page origin
+     * (the Referer on tile requests) and goes into the User-Agent, as OpenStreetMap's usage policy asks.
+     * It must be a real address: OpenStreetMap blocks placeholder identities such as example.com, which
+     * is what an earlier version used. With null the app identifies itself by name and version only.
      */
-    const val CONTACT_URL = "https://example.com/ride-assistant"
+    val CONTACT_URL: String? = null
 
     /** Product token for the User-Agent; OpenStreetMap asks for an identifying agent with a contact. */
     fun userAgent(versionName: String, webViewAgent: String): String =
-        "RideAssistant/$versionName (Android; $CONTACT_URL) $webViewAgent"
+        "RideAssistant/$versionName (Android${CONTACT_URL?.let { "; $it" } ?: ""}) $webViewAgent"
 
     /** True only for `https://tile.openstreetmap.org/<z>/<x>/<y>.png` with no user info, port or query. */
     fun allowsRequest(url: String?): Boolean {
@@ -38,6 +40,15 @@ object StreetMapPolicy {
         return uri.scheme == "https" && uri.host == TILE_HOST && uri.userInfo == null && uri.port == -1 &&
             uri.query == null && uri.fragment == null && TILE_PATH.matches(uri.rawPath ?: "")
     }
+
+    /**
+     * The one non-tile request that must pass: the app's own map page. WebView turns
+     * loadDataWithBaseURL into a main-frame request for a data:text/html URL and asks this client about it.
+     * A later navigation to any other address, including another data: page, goes through
+     * shouldOverrideUrlLoading, which refuses it.
+     */
+    fun allowsOwnPage(url: String?, isMainFrame: Boolean): Boolean =
+        isMainFrame && url != null && url.startsWith("data:text/html")
 
     private val TILE_PATH = Regex("/\\d{1,2}/\\d{1,7}/\\d{1,7}\\.png")
 
@@ -65,7 +76,7 @@ object StreetMapPolicy {
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = true
 
         override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
-            if (allowsRequest(request.url.toString())) null
+            if (allowsRequest(request.url.toString()) || allowsOwnPage(request.url.toString(), request.isForMainFrame)) null
             else WebResourceResponse("text/plain", "UTF-8", 403, "Blocked", emptyMap(), ByteArrayInputStream(ByteArray(0)))
 
         override fun onPageFinished(view: WebView, url: String?) = onReady(view)

@@ -9,6 +9,15 @@ import org.junit.Test
 class StreetMapPolicyTest {
     private val host = StreetMapPolicy.TILE_HOST
 
+    @Test fun theAppsOwnMapPageIsAllowedOnlyAsTheMainFrame() {
+        assertTrue(StreetMapPolicy.allowsOwnPage("data:text/html;charset=utf-8;base64,PGh0bWw+", true))
+        assertFalse(StreetMapPolicy.allowsOwnPage("data:text/html;charset=utf-8;base64,PGh0bWw+", false))
+        assertFalse(StreetMapPolicy.allowsOwnPage("data:image/png;base64,AAAA", true))
+        assertFalse(StreetMapPolicy.allowsOwnPage("https://evil.example.com/", true))
+        assertFalse(StreetMapPolicy.allowsOwnPage("file:///data/data/x/page.html", true))
+        assertFalse(StreetMapPolicy.allowsOwnPage(null, true))
+    }
+
     @Test fun anOrdinaryTileIsAllowed() {
         assertTrue(StreetMapPolicy.allowsRequest("https://$host/12/2345/1567.png"))
         assertTrue(StreetMapPolicy.allowsRequest("https://$host/0/0/0.png"))
@@ -46,9 +55,13 @@ class StreetMapPolicyTest {
         assertFalse(StreetMapPolicy.allowsRequest(null))
     }
 
-    @Test fun theUserAgentNamesTheAppVersionAndTheContactUrl() {
+    @Test fun theUserAgentNamesTheAppVersionAndTheContactUrlWhenThereIsOne() {
         val agent = StreetMapPolicy.userAgent("0.8.2", "Mozilla/5.0 WebView")
-        assertEquals("RideAssistant/0.8.2 (Android; ${StreetMapPolicy.CONTACT_URL}) Mozilla/5.0 WebView", agent)
-        assertTrue(StreetMapPolicy.CONTACT_URL.startsWith("https://"))
+        val contact = StreetMapPolicy.CONTACT_URL
+        val expected = if (contact == null) "RideAssistant/0.8.2 (Android) Mozilla/5.0 WebView"
+        else "RideAssistant/0.8.2 (Android; $contact) Mozilla/5.0 WebView"
+        assertEquals(expected, agent)
+        // OpenStreetMap blocks placeholder identities, so one must never ship.
+        assertTrue(contact == null || (contact.startsWith("https://") && !contact.contains("example.")))
     }
 }

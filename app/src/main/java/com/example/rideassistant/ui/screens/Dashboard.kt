@@ -33,6 +33,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.foundation.ScrollState
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -72,7 +75,19 @@ class DashboardActions(
     val onEnableAccess: () -> Unit,
 )
 
-private val earbudModes = listOf("ANC", "Normal", "Transparency")
+private val earbudModes = listOf("Noise cancel", "Normal", "Transparency")
+
+/** Parts of the home screen the first-run tutorial can point at. */
+enum class TutorialSpot { Adaptive, Dial, Fuel, Refill, Slider, Music, Earbuds, Tabs }
+
+/** Where each [TutorialSpot] is on screen, in root coordinates. Filled by layout, read by the tutorial. */
+class TutorialSpots {
+    val bounds = androidx.compose.runtime.mutableStateMapOf<TutorialSpot, androidx.compose.ui.geometry.Rect>()
+    fun modifier(spot: TutorialSpot): Modifier =
+        Modifier.onGloballyPositioned { bounds[spot] = it.boundsInRoot() }
+}
+
+private fun TutorialSpots?.at(spot: TutorialSpot): Modifier = this?.modifier(spot) ?: Modifier
 
 /**
  * The Ride tab. When a ride is running and the rider has scrolled away, the list returns to the
@@ -86,8 +101,10 @@ fun Dashboard(
     position: () -> Long,
     actions: DashboardActions,
     modifier: Modifier = Modifier,
+    scroll: ScrollState = rememberScrollState(),
+    spots: TutorialSpots? = null,
+    bottomSpace: androidx.compose.ui.unit.Dp = 0.dp,
 ) {
-    val scroll = rememberScrollState()
     var touched by remember { mutableStateOf(false) }
     LaunchedEffect(ui.riding, scroll.value, touched) {
         if (!ui.riding || scroll.value == 0 || touched) return@LaunchedEffect
@@ -110,29 +127,30 @@ fun Dashboard(
             .padding(horizontal = 16.dp)
             .padding(bottom = 12.dp),
     ) {
-        Header(ui, actions.onAdaptive)
-        Box(Modifier.fillMaxWidth().height(226.dp).padding(top = 4.dp), contentAlignment = Alignment.Center) {
+        Header(ui, actions.onAdaptive, spots.at(TutorialSpot.Adaptive))
+        Box(spots.at(TutorialSpot.Dial).fillMaxWidth().height(226.dp).padding(top = 4.dp), contentAlignment = Alignment.Center) {
             SpeedGauge(gauge, Modifier.fillMaxWidth().height(226.dp))
         }
         ClockRow(ui)
-        FuelPanel(ui.fuel, actions.onLogRefill, Modifier.padding(top = 8.dp))
-        RideSlider(ui.riding, actions.onToggleRide, Modifier.padding(top = 10.dp).fillMaxWidth().height(64.dp).testTag("ride_slider"))
+        FuelPanel(ui.fuel, actions.onLogRefill, spots.at(TutorialSpot.Fuel).padding(top = 8.dp), spots.at(TutorialSpot.Refill))
+        RideSlider(ui.riding, actions.onToggleRide, spots.at(TutorialSpot.Slider).padding(top = 10.dp).fillMaxWidth().height(64.dp).testTag("ride_slider"))
         NowPlayingCard(
             nowPlaying, ui.resumeMs, position, actions.onSeek, actions.onPrevious, actions.onNext,
-            actions.onPlayPause, actions.onChoosePlayer, actions.onEnableAccess, Modifier.padding(top = 10.dp),
+            actions.onPlayPause, actions.onChoosePlayer, actions.onEnableAccess, spots.at(TutorialSpot.Music).padding(top = 10.dp),
         )
         Box(Modifier.padding(top = 12.dp).fillMaxWidth().height(1.dp).background(RideColors.Line))
-        Earbuds(ui, actions)
+        Column(spots.at(TutorialSpot.Earbuds)) { Earbuds(ui, actions) }
+        if (bottomSpace > 0.dp) Spacer(Modifier.height(bottomSpace))
     }
 }
 
 @Composable
-private fun Header(ui: DashboardUi, onAdaptive: () -> Unit) {
+private fun Header(ui: DashboardUi, onAdaptive: () -> Unit, adaptiveSpot: Modifier) {
     Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         BasicText("Ride Assistant", Modifier.weight(1f), style = RideText.body(27, bold = true))
         val label = if (ui.adaptive) "Adaptive" else "0–120"
         Row(
-            Modifier
+            adaptiveSpot
                 .heightIn(min = 48.dp)
                 .semantics { contentDescription = if (ui.adaptive) "Adaptive dial on" else "Fixed dial, 0 to 120" }
                 .clickable(role = Role.Switch, onClick = onAdaptive)

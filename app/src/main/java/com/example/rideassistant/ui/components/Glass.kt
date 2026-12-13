@@ -368,6 +368,16 @@ fun BudsModeSelector(
             val centerY = size.height / (2 * d)
             val segment = width / labels.size
             glassTrack(d, width, centerY - 22, centerY + 22)
+            // Every segment is drawn as its own outlined button so the three choices read as buttons;
+            // the selected one is then covered by the solid off-white thumb.
+            for (i in labels.indices) {
+                if (i == selected) continue
+                val left = (segment * i + 5) * d
+                val top = (centerY - 18) * d
+                val buttonSize = Size((segment - 10) * d, 36 * d)
+                drawRoundRect(RideColors.Panel, Offset(left, top), buttonSize, CornerRadius(18 * d))
+                drawRoundRect(RideColors.Mint.copy(alpha = if (i == pending) 0f else .55f), Offset(left, top), buttonSize, CornerRadius(18 * d), Stroke(1.2f * d))
+            }
             if (selected >= 0) {
                 val x = segment * (position + 0.5f)
                 val edge = Math.min(segment / 2 - 4 + 9 * stretch, Math.min(x, width - x) - 4)
@@ -398,7 +408,8 @@ fun BudsModeSelector(
                 ) {
                     BasicText(
                         text,
-                        style = RideText.body(12, if (active || index == pending) RideColors.Mint else RideColors.Ink, bold = true),
+                        // Dark text on the off-white thumb; light text on the dark buttons.
+                        style = RideText.body(14, if (active) RideColors.OnMint else if (index == pending) RideColors.Mint else RideColors.Ink, bold = true),
                     )
                 }
             }

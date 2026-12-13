@@ -82,5 +82,7 @@ object RideColors {
     val LegendAmber = Color(0xFFFFBF59)
     val OnMint = Color(0xFF09241F)
     val SheetScrim = Color(0xAA000000)
+    /** Dims the real home screen behind a tutorial step; the highlighted part is cut out of it. */
+    val TutorialScrim = Color(0xD2000000)
     val Transparent = Color(0x00000000)
 }

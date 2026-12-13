@@ -1,182 +1,291 @@
 package com.example.rideassistant.ui.screens
 
-import androidx.compose.animation.core.LinearEasing
+import android.os.SystemClock
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateRectAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import com.example.rideassistant.ui.DashboardUi
+import com.example.rideassistant.ui.FuelUi
+import com.example.rideassistant.ui.NowPlayingUi
+import com.example.rideassistant.ui.TabBar
+import com.example.rideassistant.ui.components.GaugeState
 import com.example.rideassistant.ui.components.RideButton
 import com.example.rideassistant.ui.theme.RideColors
 import com.example.rideassistant.ui.theme.RideText
 import com.example.rideassistant.ui.theme.motionAllowed
+import kotlinx.coroutines.delay
+import java.text.DateFormat
+import java.util.Date
 
-private class Step(val title: String, val body: String, val scene: DrawScope.(Float) -> Unit)
+/** One step: the part of the real home screen it points at, and what to say about it. */
+private class Step(val spots: List<TutorialSpot>, val title: String, val body: String)
 
 private val steps = listOf(
     Step(
+        listOf(TutorialSpot.Slider),
         "Slide to start a ride",
-        "On the Ride tab, drag the slider to the right. Ride Assistant starts tracking your speed and distance. " +
+        "Drag the slider to the right to begin. Ride Assistant starts tracking your speed and distance. " +
             "Drag it back to the left, or slide again, to end the ride.",
-        { t ->
-            val w = size.width; val h = size.height
-            val trackW = w * .7f; val x0 = (w - trackW) / 2; val cy = h / 2
-            drawRoundRect(RideColors.TrackShade, Offset(x0, cy - 22.dp.toPx()), Size(trackW, 44.dp.toPx()), CornerRadius(22.dp.toPx()))
-            val travel = ease(t)
-            val tx = x0 + 22.dp.toPx() + (trackW - 44.dp.toPx()) * travel
-            drawCircle(RideColors.OffWhite200, 18.dp.toPx(), Offset(tx, cy))
-            drawCircle(RideColors.OffWhite300, 11.dp.toPx(), Offset(tx, cy))
-            drawRoundRect(RideColors.Mint, Offset(x0, cy - 3.dp.toPx()), Size((tx - x0).coerceAtLeast(0f), 6.dp.toPx()), CornerRadius(3.dp.toPx()), alpha = .8f)
-        },
     ),
     Step(
+        listOf(TutorialSpot.Adaptive, TutorialSpot.Dial),
         "Read the speed dial",
-        "The big dial shows your speed. With Adaptive on, the dial starts at 0–60 and widens to 90 or 120 when you ride faster. " +
-            "Tap Adaptive at the top to keep it fixed at 0–120.",
-        { t ->
-            val c = Offset(size.width / 2, size.height * .62f)
-            val r = size.height * .5f
-            drawArc(RideColors.DialTrack, 150f, 240f, false, Offset(c.x - r, c.y - r), Size(2 * r, 2 * r), style = Stroke(10.dp.toPx()))
-            val sweep = 240f * ease(t)
-            drawArc(RideColors.Cyan, 150f, sweep, false, Offset(c.x - r, c.y - r), Size(2 * r, 2 * r), alpha = .7f, style = Stroke(10.dp.toPx()))
-            val a = Math.toRadians((150 + sweep).toDouble())
-            drawLine(RideColors.OffWhite100, c, Offset(c.x + (r * .85f * Math.cos(a)).toFloat(), c.y + (r * .85f * Math.sin(a)).toFloat()), 4.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
-            drawCircle(RideColors.OffWhite200, 9.dp.toPx(), c)
-        },
+        "The big dial shows your speed. With Adaptive on, it starts at 0–60 and widens to 90 or 120 when you ride faster. " +
+            "Tap Adaptive at the top right to keep it fixed at 0–120.",
     ),
     Step(
+        listOf(TutorialSpot.Fuel),
         "Watch your petrol",
-        "The petrol panel shows the litres left, the kilometres you can still ride and a tank bar. " +
-            "The red mark is your reminder level. When the bar turns red, it is time to refill.",
-        { t ->
-            val w = size.width; val h = size.height
-            val barW = w * .78f; val x0 = (w - barW) / 2; val cy = h / 2
-            val cells = 12; val gap = 3.dp.toPx(); val cw = (barW - gap * (cells - 1)) / cells
-            val level = 1f - .8f * ease(t)
-            for (i in 0 until cells) {
-                val x = x0 + i * (cw + gap)
-                drawRoundRect(RideColors.TankCell, Offset(x, cy - 16.dp.toPx()), Size(cw, 32.dp.toPx()), CornerRadius(3.dp.toPx()))
-                if (i < cells * level) drawRoundRect(if (level < .3f) RideColors.SheetCoral else RideColors.Cyan, Offset(x, cy - 16.dp.toPx()), Size(cw, 32.dp.toPx()), CornerRadius(3.dp.toPx()))
-            }
-            drawRoundRect(RideColors.SheetCoral, Offset(x0 + barW * .2f, cy + 4.dp.toPx()), Size(2.dp.toPx(), 12.dp.toPx()), CornerRadius(1.dp.toPx()))
-        },
+        "This panel shows the litres left, how far you can still ride and a tank bar. " +
+            "The bar turns red when it is time to refill.",
     ),
     Step(
+        listOf(TutorialSpot.Refill),
         "Log a refill",
         "After filling up, tap Log refill. Choose Amount (₹) and type what you paid, or choose Litres and type what the pump showed. " +
             "The sheet shows the litres added before you save.",
-        { t ->
-            val w = size.width; val h = size.height
-            val choiceW = w * .62f; val x0 = (w - choiceW) / 2; val cy = h * .4f
-            val which = if (t < .5f) 0 else 1
-            for (i in 0..1) {
-                val on = i == which
-                drawRoundRect(if (on) RideColors.ChoiceOn else RideColors.Back, Offset(x0 + i * choiceW / 2, cy - 20.dp.toPx()), Size(choiceW / 2, 40.dp.toPx()), CornerRadius(20.dp.toPx()))
-                drawRoundRect(if (on) RideColors.Cyan else RideColors.Line, Offset(x0 + i * choiceW / 2, cy - 20.dp.toPx()), Size(choiceW / 2, 40.dp.toPx()), CornerRadius(20.dp.toPx()), style = Stroke(1.dp.toPx()))
-            }
-            val fieldW = choiceW * (.35f + .5f * ((t * 2) % 1f))
-            drawRoundRect(RideColors.TankCell, Offset(x0, cy + 36.dp.toPx()), Size(choiceW, 36.dp.toPx()), CornerRadius(8.dp.toPx()))
-            drawRoundRect(RideColors.Mint, Offset(x0 + 8.dp.toPx(), cy + 52.dp.toPx()), Size(fieldW - 16.dp.toPx(), 4.dp.toPx()), CornerRadius(2.dp.toPx()))
-        },
     ),
     Step(
+        listOf(TutorialSpot.Music),
+        "Music controls",
+        "See what is playing and use previous, play or pause and next. Tap Choose player to pick your music app, " +
+            "and turn on Music access once so this card can see it.",
+    ),
+    Step(
+        listOf(TutorialSpot.Earbuds),
         "Control your earbuds",
-        "With realme Buds T200 connected, Ride Assistant switches between Noise Cancellation, Normal and Transparency as your speed changes. " +
-            "Turn Auto off to choose a mode yourself.",
-        { t ->
-            val w = size.width; val h = size.height
-            val segW = w * .78f; val x0 = (w - segW) / 2; val cy = h / 2
-            drawRoundRect(RideColors.TankCell, Offset(x0, cy - 24.dp.toPx()), Size(segW, 48.dp.toPx()), CornerRadius(24.dp.toPx()))
-            val slot = segW / 3
-            val pos = ease(if (t < .5f) t * 2 else 2 - t * 2) * 2f
-            drawRoundRect(RideColors.Mint, Offset(x0 + 4.dp.toPx() + pos * slot, cy - 20.dp.toPx()), Size(slot - 8.dp.toPx(), 40.dp.toPx()), CornerRadius(20.dp.toPx()), alpha = .85f)
-        },
+        "With realme Buds T200 connected, the three buttons set Noise cancel, Normal or Transparency. The bright one is active. " +
+            "Auto changes the mode as your speed changes; turn Auto off to choose a mode yourself.",
     ),
     Step(
+        listOf(TutorialSpot.Tabs),
         "Your rides and settings",
-        "Open Ride Data to see every ride, and tap the eye to see its route and fuel. The gear at the top right opens Settings, " +
-            "where you set tank capacity, mileage and price, with a How to use guide.",
-        { t ->
-            val c = Offset(size.width / 2, size.height / 2)
-            val pulse = 1f + .12f * Math.sin(t * 2 * Math.PI).toFloat()
-            drawCircle(RideColors.TankCell, 34.dp.toPx() * pulse, c)
-            for (i in 0 until 8) {
-                val a = Math.toRadians(i * 45.0)
-                drawCircle(RideColors.OffWhite200, 6.dp.toPx(), Offset(c.x + (26.dp.toPx() * pulse * Math.cos(a)).toFloat(), c.y + (26.dp.toPx() * pulse * Math.sin(a)).toFloat()))
-            }
-            drawCircle(RideColors.Back, 12.dp.toPx(), c)
-        },
+        "Ride Data lists every ride. Tap the eye on a ride to see its route on the map and its fuel use. " +
+            "The gear at the top right of Ride Data opens Settings, where you set tank capacity, mileage and price, with a How to use guide.",
     ),
 )
 
-private fun ease(t: Float): Float = t * t * (3 - 2 * t)
+private val noActions = DashboardActions({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {})
+
+private val sampleFuel = FuelUi(
+    tank = "7.5 / 12 L", range = "About 310 km left", scaleEnd = "12 L", days = "Enough for about 8 days of riding",
+    remainingL = 7.5f, capacityL = 12f, reserveL = 1.5f, rangeKm = 310,
+)
+
+private val sampleMusic = NowPlayingUi(
+    musicEnabled = true, hasAccess = true, hasController = true, heading = "Now playing", title = "Your song",
+    artist = "Your artist", source = "Your music app", canPrevious = true, canNext = true, durationMs = 200_000,
+)
 
 /**
- * The first-run walkthrough: six steps, each with a short looping animation. Reduced motion
- * shows the final frame of each loop instead.
+ * The first-run walkthrough. It draws the real home screen with sample values, dims everything
+ * except the part each step is about, and shows a short explanation beside it. Touches never
+ * reach the screen underneath. Reduced motion stops the demos and the pulse.
  */
 @Composable
 fun Tutorial(onFinish: () -> Unit, modifier: Modifier = Modifier) {
     var index by rememberSaveable { mutableIntStateOf(0) }
     val step = steps[index]
-    val progress = if (motionAllowed()) {
+    val spots = remember { TutorialSpots() }
+    val scroll = rememberScrollState()
+    val gauge = remember { GaugeState() }
+    val animate = motionAllowed()
+    val density = LocalDensity.current
+    var origin by remember { mutableStateOf(Offset.Zero) }
+    var area by remember { mutableStateOf(IntSize.Zero) }
+    var cardHeight by remember { mutableIntStateOf(0) }
+
+    // Demo values: the real widgets move through their states while a step is showing.
+    var riding by remember { mutableStateOf(false) }
+    var mode by remember { mutableIntStateOf(1) }
+    LaunchedEffect(index, animate) {
+        riding = false
+        mode = 1
+        gauge.setSpeed(0f, -1)
+        if (!animate) return@LaunchedEffect
+        when (step.spots.first()) {
+            TutorialSpot.Slider -> while (true) { delay(1600); riding = true; delay(2600); riding = false }
+            TutorialSpot.Adaptive -> {
+                val route = listOf(0f, 24f, 42f, 56f, 30f, 12f)
+                while (true) for (v in route) { gauge.setSpeed(v, SystemClock.elapsedRealtime()); delay(1100) }
+            }
+            TutorialSpot.Earbuds -> while (true) { delay(1700); mode = 2; delay(1700); mode = 0; delay(1700); mode = 1 }
+            else -> Unit
+        }
+    }
+    val sample = remember(riding, mode) {
+        DashboardUi(
+            riding = riding, rideStatus = if (riding) "Riding" else "",
+            clock = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date()),
+            adaptive = true, budsConnected = true, earbudsColorOn = true, autoOn = true,
+            budsText = "realme Buds T200", confirmedIndex = mode, volume = "Media volume: 35%", fuel = sampleFuel,
+        )
+    }
+
+    // The highlighted region, in this overlay's own coordinates, with a little breathing room.
+    val target: Rect? = step.spots.mapNotNull { spots.bounds[it] }.takeIf { it.isNotEmpty() && area.width > 0 }?.let { parts ->
+        val pad = with(density) { 8.dp.toPx() }
+        val edge = with(density) { 3.dp.toPx() }
+        Rect(
+            maxOf(edge, parts.minOf { it.left } - origin.x - pad), parts.minOf { it.top } - origin.y - pad,
+            minOf(area.width - edge, parts.maxOf { it.right } - origin.x + pad),
+            minOf(if (area.height > 0) area.height - edge else Float.MAX_VALUE, parts.maxOf { it.bottom } - origin.y + pad),
+        )
+    }
+    val spotRect by animateRectAsState(target ?: Rect.Zero, tween(if (animate) 380 else 0), label = "spot")
+
+    // The card sits at the bottom, except on the last step whose target is the tab bar.
+    val cardOnTop = step.spots.first() == TutorialSpot.Tabs
+
+    // Scroll the real screen just far enough that the highlighted part is clear of the card. The
+    // measurements change while it scrolls, so look again a few times until it has settled.
+    val latestTarget by androidx.compose.runtime.rememberUpdatedState(target)
+    val latestCard by androidx.compose.runtime.rememberUpdatedState(cardHeight)
+    val located = target != null
+    LaunchedEffect(index, located, cardHeight > 0) {
+        if (cardOnTop) { if (animate) scroll.animateScrollTo(0) else scroll.scrollTo(0); return@LaunchedEffect }
+        repeat(6) {
+            val spot = latestTarget ?: return@LaunchedEffect
+            if (latestCard == 0) return@LaunchedEffect
+            val margin = with(density) { 20.dp.toPx() }
+            val pad = with(density) { 8.dp.toPx() }
+            val limit = area.height - latestCard - with(density) { 12.dp.toPx() } - margin
+            val top = spot.top + pad
+            val bottom = spot.bottom - pad
+            val delta = when {
+                bottom > limit -> minOf(bottom - limit, top - margin)
+                top < margin -> top - margin
+                else -> 0f
+            }
+            if (Math.abs(delta) < 4f) return@LaunchedEffect
+            val want = (scroll.value + delta).toInt().coerceIn(0, scroll.maxValue)
+            if (want == scroll.value) return@LaunchedEffect
+            if (animate) scroll.animateScrollTo(want) else scroll.scrollTo(want)
+            delay(90)
+        }
+    }
+
+    val pulse = if (animate) {
         rememberInfiniteTransition(label = "tutorial").animateFloat(
-            0f, 1f, infiniteRepeatable(tween(2400, easing = LinearEasing), RepeatMode.Restart), label = "frame",
+            .45f, 1f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "ring",
         ).value
     } else 1f
-    Column(
-        modifier.fillMaxSize().background(RideColors.Back).padding(20.dp).testTag("tutorial"),
-        horizontalAlignment = Alignment.CenterHorizontally,
+
+    BackHandler { if (index > 0) index-- else onFinish() }
+
+    Box(
+        modifier
+            .fillMaxSize()
+            .background(RideColors.Back)
+            .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.displayCutout))
+            .onGloballyPositioned { origin = it.positionInRoot(); area = it.size }
+            .testTag("tutorial"),
     ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            BasicText("Step ${index + 1} of ${steps.size}", Modifier.weight(1f), style = RideText.body(13, RideColors.Muted))
-            Box(Modifier.width(120.dp)) { RideButton("Skip", Modifier, onClick = onFinish) }
+        // The real home screen with sample values. Hidden from accessibility; the card carries the words.
+        Column(Modifier.fillMaxSize().clearAndSetSemantics { }) {
+            Box(Modifier.weight(1f)) {
+                Dashboard(sample, gauge, sampleMusic, { 64_000L }, noActions, scroll = scroll, spots = spots, bottomSpace = 330.dp)
+            }
+            TabBar(false, spots.modifier(TutorialSpot.Tabs)) {}
         }
-        Canvas(Modifier.padding(top = 24.dp).fillMaxWidth().height(220.dp).clearAndSetSemantics { }) { step.scene(this, progress) }
-        BasicText(step.title, Modifier.padding(top = 24.dp).semantics { heading() }, style = RideText.body(26, bold = true).copy(textAlign = TextAlign.Center))
-        BasicText(step.body, Modifier.padding(top = 12.dp), style = RideText.body(16, RideColors.Ink).copy(textAlign = TextAlign.Center))
-        Box(Modifier.weight(1f))
-        Row(Modifier.padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (i in steps.indices) {
-                Box(Modifier.size(if (i == index) 10.dp else 8.dp).background(if (i == index) RideColors.Mint else RideColors.Line, androidx.compose.foundation.shape.CircleShape))
+        // Dim everything except the highlighted part, and ring it.
+        Canvas(
+            Modifier
+                .fillMaxSize()
+                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                .pointerInput(Unit) {
+                    awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } }
+                },
+        ) {
+            drawRect(RideColors.TutorialScrim)
+            if (target != null) {
+                val corner = CornerRadius(16.dp.toPx())
+                drawRoundRect(Color.Black, spotRect.topLeft, Size(spotRect.width, spotRect.height), corner, blendMode = BlendMode.Clear)
+                drawRoundRect(RideColors.Mint.copy(alpha = pulse), spotRect.topLeft, Size(spotRect.width, spotRect.height), corner, style = Stroke(2.5.dp.toPx()))
             }
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Box(Modifier.weight(1f)) { RideButton("Back", enabled = index > 0) { index-- } }
-            Box(Modifier.weight(1f)) {
-                RideButton(if (index == steps.lastIndex) "Get started" else "Next", Modifier.testTag("tutorial_next"), primary = true) {
-                    if (index == steps.lastIndex) onFinish() else index++
+        // The explanation.
+        Column(
+            Modifier
+                .align(if (cardOnTop) Alignment.TopCenter else Alignment.BottomCenter)
+                .padding(12.dp)
+                .fillMaxWidth()
+                .onGloballyPositioned { cardHeight = it.size.height }
+                .background(RideColors.SheetPanel, RoundedCornerShape(18.dp))
+                .border(1.dp, RideColors.Mint, RoundedCornerShape(18.dp))
+                .padding(16.dp),
+        ) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                BasicText("Step ${index + 1} of ${steps.size}", Modifier.weight(1f), style = RideText.body(13, RideColors.Muted))
+                Box(Modifier.width(96.dp)) { RideButton("Skip", Modifier, onClick = onFinish) }
+            }
+            BasicText(step.title, Modifier.padding(top = 6.dp).semantics { heading() }, style = RideText.body(22, bold = true))
+            BasicText(step.body, Modifier.padding(top = 6.dp), style = RideText.body(15, RideColors.Ink))
+            Row(Modifier.padding(top = 12.dp).align(Alignment.CenterHorizontally), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (i in steps.indices) {
+                    Box(Modifier.size(if (i == index) 10.dp else 8.dp).background(if (i == index) RideColors.Mint else RideColors.Line, CircleShape))
+                }
+            }
+            Row(Modifier.padding(top = 12.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Box(Modifier.weight(1f)) { RideButton("Back", enabled = index > 0) { index-- } }
+                Box(Modifier.weight(1f)) {
+                    RideButton(if (index == steps.lastIndex) "Get started" else "Next", Modifier.testTag("tutorial_next"), primary = true) {
+                        if (index == steps.lastIndex) onFinish() else index++
+                    }
                 }
             }
         }

@@ -99,4 +99,31 @@ class StreetMapWebViewTest {
             view.destroy()
         }
     }
+
+    /** The policy client itself must let the app's own page load; an earlier version answered 403 for it and the map never appeared. */
+    @Test fun theAppsOwnPageLoadsThroughThePolicyClientAndRunsItsScript() {
+        val finished = CountDownLatch(1)
+        lateinit var view: WebView
+        onMain {
+            view = WebView(instrumentation.targetContext)
+            StreetMapPolicy.apply(view.settings)
+            view.webViewClient = StreetMapPolicy.Client(onFailed = {}, onReady = { finished.countDown() })
+            view.loadDataWithBaseURL(
+                StreetMapPolicy.CONTACT_URL,
+                "<html><body><script>window.fitRideRoute=function(){};</script></body></html>",
+                "text/html", "UTF-8", null,
+            )
+        }
+        assertTrue("page finished loading", finished.await(15, TimeUnit.SECONDS))
+        var answer: String? = null
+        val deadline = System.currentTimeMillis() + 10_000
+        while (answer != "true" && System.currentTimeMillis() < deadline) {
+            val got = CountDownLatch(1)
+            onMain { view.evaluateJavascript("!!window.fitRideRoute") { answer = it; got.countDown() } }
+            got.await(2, TimeUnit.SECONDS)
+            if (answer != "true") Thread.sleep(200)
+        }
+        onMain { view.destroy() }
+        assertEquals("the page script ran", "true", answer)
+    }
 }

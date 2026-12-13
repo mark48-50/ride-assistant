@@ -8,6 +8,7 @@ import android.webkit.WebView
 import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -138,9 +139,23 @@ fun StreetMap(route: PreparedRoute, average: Double, onUnavailable: () -> Unit, 
         if (value == null) onUnavailable()
     }
     val page = html ?: return
+    // WebView reports a finished load for its initial blank page too, so "no map yet" is not a failure on
+    // its own. The page announces itself by defining fitRideRoute; if that never happens the map is dropped.
+    var ready by androidx.compose.runtime.remember(page) { androidx.compose.runtime.mutableStateOf(false) }
+    val webView = androidx.compose.runtime.remember(page) { arrayOfNulls<WebView>(1) }
+    androidx.compose.runtime.LaunchedEffect(page) {
+        var waited = 0
+        while (!ready && waited < 12_000) {
+            kotlinx.coroutines.delay(300)
+            waited += 300
+            webView[0]?.evaluateJavascript("!!window.fitRideRoute") { answer -> if (answer == "true") ready = true }
+        }
+        if (!ready) onUnavailable()
+    }
     AndroidView(
         factory = { ctx ->
             WebView(ctx).apply {
+                webView[0] = this
                 // Without explicit match-parent params the WebView sizes to its content and lays the page out 0 px high.
                 layoutParams = android.view.ViewGroup.LayoutParams(
                     android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT,
@@ -150,7 +165,7 @@ fun StreetMap(route: PreparedRoute, average: Double, onUnavailable: () -> Unit, 
                 StreetMapPolicy.apply(settings)
                 settings.userAgentString = StreetMapPolicy.userAgent(versionName(ctx), settings.userAgentString)
                 webViewClient = StreetMapPolicy.Client(onFailed = onUnavailable) { view ->
-                    view.evaluateJavascript("!!window.fitRideRoute") { ready -> if (ready != "true") onUnavailable() }
+                    view.evaluateJavascript("!!window.fitRideRoute") { answer -> if (answer == "true") ready = true }
                 }
                 setOnTouchListener { v, event ->
                     when (event.actionMasked) {
@@ -169,7 +184,7 @@ fun StreetMap(route: PreparedRoute, average: Double, onUnavailable: () -> Unit, 
                 }
             }
         },
-        onRelease = { it.destroy() },
+        onRelease = { webView[0] = null; it.destroy() },
         update = { it.post { it.evaluateJavascript("window.fitRideRoute&&window.fitRideRoute()", null) } },
         modifier = modifier,
     )
