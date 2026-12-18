@@ -213,6 +213,7 @@ final class SpeedGauge extends View {
         paint.setStyle(Paint.Style.FILL);
         float orange = orangeStart(needleScale);
         int needleColor = displayed >= red ? 0xfff46049 : displayed >= orange ? AMBER : CYAN;
+        drawLeds(canvas, red, orange, animate);
         paint.setStrokeWidth(3);
         float degrees = START + SWEEP * Math.min(1, displayed / needleScale);
         double radians = Math.toRadians(degrees);
@@ -346,6 +347,42 @@ final class SpeedGauge extends View {
         if (wide > 0) text(canvas, "ECO 30–50", 150, 266, 11, withOpacity(0xff62e39a, wide));
     }
 
+    private long ledAlertStarted;
+    private boolean ledAlert;
+
+    private void drawLeds(Canvas canvas, float red, float orange, boolean animate) {
+        float finalThreshold = needleScale;
+        // Allow 2 km/h of hysteresis so GPS jitter cannot restart the blink.
+        boolean warning = displayed >= finalThreshold || (ledAlert && displayed >= finalThreshold - 2);
+        long now = android.os.SystemClock.uptimeMillis();
+        if (warning && !ledAlert) ledAlertStarted = now;
+        ledAlert = warning;
+        long elapsed = now - ledAlertStarted;
+        boolean blinking = warning && animate && elapsed < 1000;
+        boolean bright = !blinking || elapsed % 500 < 250;
+        for (int section = 0; section < 3; section++) {
+            float from = section == 0 ? 0 : section == 1 ? orange : red;
+            float to = section == 0 ? orange : section == 1 ? red : needleScale;
+            int count = section == 0 ? 9 : 5;
+            int color = section == 0 ? CYAN : section == 1 ? AMBER : 0xffff493c;
+            for (int i = 0; i < count; i++) {
+                float fraction = section == 2 ? i / (float) (count - 1) : i / (float) count;
+                float mark = from + (to - from) * fraction;
+                double angle = Math.toRadians(angle(mark, needleScale));
+                boolean lit = warning ? bright : section == 2 && displayed >= mark;
+                float x = x(angle, 129), y = y(angle, 129);
+                paint.setColor(0xff101719);
+                canvas.drawCircle(x, y, 4.6f, paint);
+                if (lit) {
+                    paint.setColor(withOpacity(color, .24f));
+                    canvas.drawCircle(x, y, 6f, paint);
+                }
+                paint.setColor(lit ? color : withOpacity(color, .32f));
+                canvas.drawCircle(x, y, 3.5f, paint);
+            }
+        }
+        if (blinking) postInvalidateDelayed(250 - elapsed % 250);
+    }
     private static float orangeStart(float scale) {
         return scale <= DialRange.MID ? 30 + (scale - LOW_MAX) * 25 / 30
                 : 55 + (scale - DialRange.MID) * 20 / 30;

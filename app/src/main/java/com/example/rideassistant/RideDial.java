@@ -1,0 +1,137 @@
+package com.example.rideassistant;
+
+import android.app.Activity;
+import android.os.Bundle;
+import android.widget.FrameLayout;
+import com.facebook.react.ReactRootView;
+
+final class RideDial extends FrameLayout {
+    private final SpeedGauge nativeDial;
+    private final ReactRootView reactDial;
+    private int range, sweepId;
+    private float speed, forecast, braking;
+    private long fix = -1;
+    private String clock = "", status = "", distance = "0.00", highest = "0.0 km/h";
+    private boolean animate;
+    private boolean adaptive;
+    private Bundle controls;
+    private Bundle music = new Bundle(), buds = new Bundle();
+
+    RideDial(Activity activity, int range, boolean adaptive) {
+        super(activity);
+        this.range = range;
+        this.adaptive = adaptive;
+        reactDial = activity.getPackageName().endsWith(".rntest")
+                ? RideReact.of(activity).mount("RideInstrumentPanel", properties()) : null;
+        nativeDial = reactDial == null ? new SpeedGauge(activity, range) : null;
+        addView(reactDial != null ? reactDial : nativeDial, new LayoutParams(-1, -1));
+    }
+
+    void setRange(int next) {
+        if (range == next) return;
+        range = next;
+        if (nativeDial != null) nativeDial.setRange(next);
+        else update();
+    }
+
+    void setSpeed(float value, long timestamp) {
+        if (nativeDial != null) {
+            nativeDial.setSpeed(value, timestamp);
+            return;
+        }
+        if ((timestamp < 0 && fix < 0) || (timestamp >= 0 && timestamp <= fix)) return;
+        long interval = fix < 0 || timestamp < 0 ? 0 : timestamp - fix;
+        float next = timestamp < 0 ? 0 : Math.max(0, value);
+        braking = SpeedForecast.brakingStrength(speed, next, interval);
+        forecast = SpeedForecast.target(speed, next, interval);
+        speed = next;
+        fix = timestamp;
+        update();
+    }
+
+    void sweep() {
+        if (nativeDial != null) nativeDial.sweep();
+        else {
+            sweepId++;
+            update();
+        }
+    }
+
+    void close() {
+        if (reactDial != null) reactDial.unmountReactApplication();
+    }
+
+    boolean includesReadouts() {
+        return reactDial != null;
+    }
+
+    void setAdaptive(boolean enabled) {
+        if (adaptive == enabled) return;
+        adaptive = enabled;
+        if (reactDial != null) update();
+    }
+
+    void setControls(boolean riding, boolean mileageActive, Bundle fuel) {
+        Bundle next = new Bundle();
+        next.putBoolean("riding", riding);
+        next.putBoolean("mileageActive", mileageActive);
+        next.putBundle("fuel", fuel);
+        if (controls != null && controls.getBoolean("riding") == riding
+                && controls.getBoolean("mileageActive") == mileageActive
+                && sameFuel(controls.getBundle("fuel"), fuel)) return;
+        controls = next;
+        if (reactDial != null) update();
+    }
+
+    void setMedia(Bundle music, Bundle buds) {
+        if (sameFuel(this.music, music) && sameFuel(this.buds, buds)) return;
+        this.music = new Bundle(music);
+        this.buds = new Bundle(buds);
+        if (reactDial != null) update();
+    }
+
+    private static boolean sameFuel(Bundle previous, Bundle next) {
+        if (previous == null || previous.size() != next.size()) return false;
+        for (String key : next.keySet()) {
+            if (!java.util.Objects.equals(previous.get(key), next.get(key))) return false;
+        }
+        return true;
+    }
+
+    void setReadouts(String clock, String status, String distance, String highest, boolean animate) {
+        if (this.clock.equals(clock) && this.status.equals(status) && this.distance.equals(distance)
+                && this.highest.equals(highest) && this.animate == animate) return;
+        this.clock = clock;
+        this.status = status;
+        this.distance = distance;
+        this.highest = highest;
+        this.animate = animate;
+        update();
+    }
+
+    private void update() {
+        reactDial.setAppProperties(properties());
+    }
+
+    private Bundle properties() {
+        Bundle props = new Bundle();
+        if (controls != null) props.putAll(controls);
+        props.putBundle("music", music);
+        props.putBundle("buds", buds);
+        props.putInt("range", range);
+        props.putBoolean("adaptive", adaptive);
+        props.putInt("orange", range == DialRange.LOW ? 30 : range == DialRange.MID ? 55 : 75);
+        props.putInt("danger", range == DialRange.LOW ? 45 : range == DialRange.MID ? 70 : 95);
+        props.putDouble("speed", speed);
+        props.putDouble("forecast", forecast);
+        props.putDouble("braking", braking);
+        props.putInt("sweepId", sweepId);
+        props.putString("clock", clock);
+        props.putString("status", status);
+        props.putString("distance", distance);
+        props.putString("highest", highest);
+        props.putBoolean("animate", animate);
+        props.putBoolean("light", RideTheme.light(getContext()));
+        return props;
+    }
+}

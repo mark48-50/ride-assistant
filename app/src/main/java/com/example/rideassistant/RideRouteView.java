@@ -83,7 +83,7 @@ final class RideRouteView extends View {
         paint.setStrokeCap(Paint.Cap.ROUND);
         for (int i = 1; i < times.length; i++) {
             if (!route.connected(i)) continue;
-            paint.setColor(route.slow(i, average) ? 0xffffa452 : 0xff30f2e4);
+            paint.setColor(RideTheme.color(getContext(), route.slow(i, average) ? "warn" : "mint"));
             canvas.drawLine(
                     (float) (getWidth() / 2.0 + (lon[i - 1] - centerLon) * scale * longitudeScale),
                     (float) (getHeight() / 2.0 - (lat[i - 1] - centerLat) * scale),
@@ -92,7 +92,7 @@ final class RideRouteView extends View {
         }
         float radius = 5 * getResources().getDisplayMetrics().density;
         marker(canvas, (float) (getWidth() / 2.0 + (lon[0] - centerLon) * scale * longitudeScale),
-                (float) (getHeight() / 2.0 - (lat[0] - centerLat) * scale), radius, AnimatedIcon.MINT);
+                (float) (getHeight() / 2.0 - (lat[0] - centerLat) * scale), radius, RideTheme.accent(getContext()));
         int end = times.length - 1;
         marker(canvas, (float) (getWidth() / 2.0 + (lon[end] - centerLon) * scale * longitudeScale),
                 (float) (getHeight() / 2.0 - (lat[end] - centerLat) * scale), radius, AnimatedIcon.RED);
@@ -108,9 +108,9 @@ final class RideRouteView extends View {
     @Override protected void onSizeChanged(int w, int h, int oldW, int oldH) {
         if (w <= 0 || h <= 0) return;
         Canvas texture = contours.beginRecording(w, h);
-        texture.drawColor(0xff101e1f);
+        texture.drawColor(RideTheme.light(getContext()) ? RideTheme.panel(getContext()) : 0xff101e1f);
         Paint line = new Paint(Paint.ANTI_ALIAS_FLAG);
-        line.setColor(0xff244442);
+        line.setColor(RideTheme.light(getContext()) ? RideTheme.line(getContext()) : 0xff244442);
         line.setStrokeWidth(getResources().getDisplayMetrics().density * .85f);
         line.setStyle(Paint.Style.STROKE);
         Path contour = new Path();

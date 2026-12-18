@@ -14,6 +14,7 @@ final class RideAudio {
     static final String RESUME_UNTIL = "music_resume_until";
     private static final String MANUAL_CONTROL = "manual_music_control";
     static final long RESUME_WINDOW_MS = 120_000;
+    private static final int STOP_FADE_MS = 1100;
     private final Context context;
     private final AudioManager audio;
     private final Handler main;
@@ -22,7 +23,8 @@ final class RideAudio {
     private long pausedAt, resumeUntil, lastMovingFix = -1, attemptUntil;
     private int attempts;
     private int pauseVolume, targetVolume, lastFadeStep;
-    private boolean pauseConfirmed, fading, attempting;
+    private int stopFadeStep = -1;
+    private boolean pauseRequested, pauseConfirmed, fading, attempting;
     private String pausedTrack, selectedPackage;
 
     RideAudio(Context context, AudioManager audio, Handler main, SharedPreferences stats) {
@@ -64,23 +66,53 @@ final class RideAudio {
         clearPause();
         cancelRamp();
         pausedPlayer = player;
-        pausedAt = SystemClock.elapsedRealtime();
         pauseVolume = audio.getStreamVolume(STREAM);
+        stopFadeStep = pauseVolume;
         pausedTrack = trackKey(player.getMetadata());
         selectedPackage = MusicPlayer.selected(context);
         player.registerCallback(pauseListener, main);
-        RideNotification.control(player, RideNotification.PAUSE);
-        main.postDelayed(waitForResume, 150);
+        main.post(stopFade);
     }
 
     void onSpeed(double speed, long fixTime) {
         lastMovingFix = speed > 2 ? fixTime : -1;
-        if (pausedPlayer != null && speed > 2) checkResume();
+        if (pausedPlayer != null && speed > 2) {
+            if (pauseRequested) checkResume();
+            else clearPause();
+        }
     }
+
+    private final Runnable stopFade = new Runnable() {
+        @Override public void run() {
+            if (pausedPlayer == null) return;
+            if (!T200Controller.hasHeadphoneOutput(context) || state(pausedPlayer) != PlaybackState.STATE_PLAYING
+                    || !selectedPackage.equals(MusicPlayer.selected(context))) {
+                clearPause();
+                return;
+            }
+            int current = audio.getStreamVolume(STREAM);
+            if (current != stopFadeStep) {
+                // A rider or the player changed the volume during the fade.
+                pauseVolume = current;
+                stopFadeStep = -1;
+            } else if (current > 0) {
+                setVolume(current - 1);
+                if (audio.getStreamVolume(STREAM) == current - 1) {
+                    stopFadeStep = current - 1;
+                    main.postDelayed(this, Math.max(35, STOP_FADE_MS / Math.max(1, pauseVolume)));
+                    return;
+                }
+            }
+            pausedAt = SystemClock.elapsedRealtime();
+            pauseRequested = true;
+            RideNotification.control(pausedPlayer, RideNotification.PAUSE);
+            main.postDelayed(waitForResume, 150);
+        }
+    };
 
     private void checkResume() {
         main.removeCallbacks(waitForResume);
-        if (pausedPlayer == null) return;
+        if (pausedPlayer == null || !pauseRequested) return;
         long now = SystemClock.elapsedRealtime();
         int playback = state(pausedPlayer);
         if (!T200Controller.hasHeadphoneOutput(context)
@@ -124,6 +156,9 @@ final class RideAudio {
     }
 
     private void tryResume(long now) {
+        int current = audio.getStreamVolume(STREAM);
+        if (stopFadeStep >= 0 && current != stopFadeStep) pauseVolume = current;
+        stopFadeStep = -1;
         targetVolume = pauseVolume;
         fading = true;
         attempting = true;
@@ -157,6 +192,7 @@ final class RideAudio {
     }
 
     void headphonesDisconnected() {
+        stopFadeStep = -1;
         clearPause();
         cancelRamp();
     }
@@ -191,19 +227,29 @@ final class RideAudio {
     }
 
     void close() {
-        cancelRamp();
         clearPause();
+        cancelRamp();
         stats.unregisterOnSharedPreferenceChangeListener(manualControl);
     }
 
     void clearPause() {
+        main.removeCallbacks(stopFade);
         main.removeCallbacks(waitForResume);
         if (attempting) cancelRamp();
         if (pausedPlayer != null) pausedPlayer.unregisterCallback(pauseListener);
         pausedPlayer = null;
+        pauseRequested = false;
         pauseConfirmed = false;
         attemptUntil = 0;
         attempts = 0;
+        if (stopFadeStep >= 0 && stopFadeStep < pauseVolume && audio.getStreamVolume(STREAM) == stopFadeStep) {
+            targetVolume = pauseVolume;
+            lastFadeStep = stopFadeStep;
+            fading = true;
+            main.removeCallbacks(ramp);
+            main.post(ramp);
+        }
+        stopFadeStep = -1;
         if (stats.contains(RESUME_UNTIL)) stats.edit().remove(RESUME_UNTIL).apply();
     }
 

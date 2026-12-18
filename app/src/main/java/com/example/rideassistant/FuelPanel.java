@@ -143,7 +143,7 @@ final class FuelPanel extends LinearLayout {
     private void updateDays(double remainingLitres, double mileage) {
         ZoneId zone = ZoneId.systemDefault();
         LocalDate today = LocalDate.now(zone);
-        String history = prefs.getString(RideHistory.KEY, "[]");
+        String history = RideStore.read(prefs);
         if (!today.equals(usageDate) || !zone.equals(usageZone) || !history.equals(usageHistory)) {
             lastRidingDayKm = FuelTracking.averageDailyKm(history, today, zone);
             usageDate = today;
@@ -170,7 +170,23 @@ final class FuelPanel extends LinearLayout {
         days.setText(String.format(Locale.getDefault(), "%s · Last riding day %.1f km", label, dailyKm));
     }
 
-    private void showTankSettings() {
+    android.os.Bundle reactState() {
+        android.os.Bundle state = new android.os.Bundle();
+        float fuel = prefs.getFloat(FuelTracking.REMAINING, -1);
+        float capacity = prefs.getFloat(FuelTracking.CAPACITY, 0);
+        state.putString("tank", range.getText().toString());
+        state.putString("remaining", reserve.getText().toString());
+        state.putString("days", days.getText().toString());
+        state.putString("capacity", fullLabel.getText().toString());
+        state.putBoolean("low", lowFuel);
+        state.putDouble("fill", capacity > 0 && fuel >= 0 ? Math.min(1, fuel / capacity) : 0);
+        state.putDouble("reserve", capacity > 0 ? Math.min(1,
+                prefs.getFloat(FuelTracking.REMINDER, FuelEstimate.DEFAULT_REMINDER_KM)
+                        / FuelTracking.projectedMileage(prefs) / capacity) : 0);
+        return state;
+    }
+
+    void showTankSettings() {
         Context context = getContext();
         Dialog dialog = new Dialog(context);
         LinearLayout body = newSheet(dialog, "Tank settings");

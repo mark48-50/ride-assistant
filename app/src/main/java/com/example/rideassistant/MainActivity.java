@@ -9,12 +9,19 @@ import android.window.OnBackInvokedDispatcher;
 
 public class MainActivity extends Activity {
   private static final int OPEN_AUDIO = 8;
-  private static final int BACK = 0xff0b1515, PANEL = 0xff112022, MINT = 0xff31ead2,
+  private int BACK = 0xff0b1515, PANEL = 0xff112022, MINT = 0xff31ead2,
       INK = 0xfff3f7f5, MUTED = 0xffadbdba, LINE = 0xff335454;
-  private TextView topValue, distanceValue, averageValue, durationValue, savedStatus;
-  private SpeedGauge gauge;
+  private RideTools rideTools;
+  private RideSettings rideSettings;
+  private NavigationPage navigationPage;
+  private RadioButton navigationTab;
+  private RadioButton toolsTab;
+  private RideReadouts readouts;
+  private android.widget.Button mileageButton;
+  private TextView topValue, distanceValue, averageValue, durationValue;
+  private RideDial gauge;
   private RideSlider rideButton;
-  private AnimatedIcon dialScaleButton, rideIcon, rideDataIcon, clockIcon, durationIcon, earbudsIcon, liveStartIcon;
+  private AnimatedIcon dialScaleButton, rideIcon, rideDataIcon, durationIcon, earbudsIcon, liveStartIcon;
   private TextView rangeLabel, dataSummaryTitle;
   private String seenEarbuds = "";
   private long durationMinute = -1;
@@ -33,6 +40,12 @@ public class MainActivity extends Activity {
   private boolean riding;
   private TextView budsState, mediaVolume;
   private LinearLayout historyList;
+  private FrameLayout reactDataHost;
+  private RadioButton settingsTab;
+  private com.facebook.react.ReactRootView reactData;
+  private java.util.ArrayList<Bundle> reactRides = new java.util.ArrayList<>();
+  private boolean reactHistoryError;
+  private Bundle lastDataSnapshot;
   private android.media.AudioManager audio;
   private TextView modePulse;
   private final android.util.SparseArray<Button> modeButtons = new android.util.SparseArray<>();
@@ -40,18 +53,54 @@ public class MainActivity extends Activity {
   private int pulsingMode;
   private int highlightedMode = -1;
   private String renderedHistory;
+  private final java.util.Map<Long, RideRouteView.Prepared> preparedRoutes =
+      java.util.Collections.synchronizedMap(new java.util.LinkedHashMap<Long, RideRouteView.Prepared>(32, .75f, true) {
+        @Override protected boolean removeEldestEntry(java.util.Map.Entry<Long, RideRouteView.Prepared> eldest) {
+          return size() > 32;
+        }
+      });
   private String historyBeforeEnd;
   private boolean showFinishedRide;
   private ScrollView dashboardScroll;
-  private TextView dashboardClock;
-  private boolean dialFocusActive, dashboardTouched;
+  private boolean dialFocusActive, dashboardTouched, tutorialActive;
   private ViewAnimator pages;
   private final Runnable returnToDial = () -> {
-    if (dialFocusActive && !dashboardTouched && hasWindowFocus()
+    if (dialFocusActive && !dashboardTouched && !tutorialActive && hasWindowFocus()
         && pages.getDisplayedChild() == 0 && dashboardScroll.getScrollY() > 0) {
       dashboardScroll.smoothScrollTo(0, 0);
     }
   };
+
+  private LinearLayout dashboardBox;
+  private android.animation.ObjectAnimator tutorialAnimator;
+
+  /** Gives the dashboard room to scroll any part above the tutorial card, and holds it there. */
+  void tutorialMode(boolean on) {
+    tutorialActive = on;
+    summaryHandler.removeCallbacks(returnToDial);
+    if (dashboardBox == null) return;
+    if (tutorialAnimator != null) tutorialAnimator.cancel();
+    dashboardBox.setPadding(dp(16), dp(16), dp(16), dp(on ? 378 : 18));
+    // After the padding change has been laid out, or the scroll is lost.
+    if (!on) dashboardScroll.post(() -> dashboardScroll.smoothScrollTo(0, 0));
+  }
+
+  /** Scrolls by up to deltaDp and returns how far it will really go, so the highlight can aim there. */
+  double tutorialScroll(double deltaDp, int milliseconds) {
+    if (tutorialAnimator != null) tutorialAnimator.cancel();
+    if (dashboardScroll == null || dashboardBox == null) return 0;
+    float density = getResources().getDisplayMetrics().density;
+    int from = dashboardScroll.getScrollY();
+    int most = Math.max(0, dashboardBox.getHeight() - dashboardScroll.getHeight());
+    int to = (int) Math.max(0, Math.min(most, Math.round(from + deltaDp * density)));
+    if (to != from) {
+      tutorialAnimator = android.animation.ObjectAnimator.ofInt(dashboardScroll, "scrollY", from, to);
+      tutorialAnimator.setDuration(milliseconds);
+      tutorialAnimator.setInterpolator(new android.view.animation.PathInterpolator(0.65f, 0f, 0.35f, 1f));
+      tutorialAnimator.start();
+    }
+    return (to - from) / density;
+  }
 
   private void scheduleDialFocus(long delay) {
     summaryHandler.removeCallbacks(returnToDial);
@@ -194,12 +243,13 @@ public class MainActivity extends Activity {
       };
   private final Runnable refreshSpeed = new Runnable() {
     @Override public void run() {
+      long refreshStarted = android.os.SystemClock.elapsedRealtime();
       nowPlaying.refreshLocalSession();
       android.content.SharedPreferences stats = getSharedPreferences("ride_speed", MODE_PRIVATE);
       long now = android.os.SystemClock.elapsedRealtime();
       long started = stats.getLong("ride_started", -1);
       riding = started >= 0 && started <= now;
-      String history = stats.getString(RideHistory.KEY, "[]");
+      String history = RideStore.read(stats);
       if (!riding && historyBeforeEnd != null) {
         showFinishedRide = !historyBeforeEnd.equals(history);
         historyBeforeEnd = null;
@@ -225,11 +275,7 @@ public class MainActivity extends Activity {
       if (dialScaleButton.isSelected() != adaptive) showDialMode(adaptive, true);
       String clock = android.text.format.DateFormat.format(
           android.text.format.DateFormat.is24HourFormat(MainActivity.this) ? "HH:mm" : "h:mm a",
-          System.currentTimeMillis() + 10 * 60_000L).toString();
-      if (!android.text.TextUtils.equals(dashboardClock.getText(), clock)) {
-        if (dashboardClock.length() > 0) clockIcon.cue();
-        dashboardClock.setText(clock);
-      }
+          RideClock.now()).toString();
       boolean earbudsPresent = T200Controller.hasHeadphoneOutput(MainActivity.this);
       nowPlaying.setMusicEnabled(earbudsPresent);
       nowPlaying.setResumeCountdown(riding ? stats.getLong(RideAudio.RESUME_UNTIL, 0) - now : 0);
@@ -240,12 +286,19 @@ public class MainActivity extends Activity {
       boolean waitingToMove = riding && movingSince < started;
       String rideStatus = riding && !fresh ? hasReading ? "GPS signal lost" : "Waiting for GPS"
           : waitingToMove ? "Waiting to move" : showFinishedRide && !riding ? "Last ride" : "";
-      setTextIfChanged(savedStatus, rideStatus);
-      savedStatus.setVisibility(rideStatus.isEmpty() ? android.view.View.INVISIBLE : android.view.View.VISIBLE);
       setTextIfChanged(topValue, formatMetric(showStats ? stats.getFloat(prefix + "top", 0) : 0, "%.1f km/h"));
       setTextIfChanged(averageValue, formatMetric(showStats ? stats.getFloat(prefix + "average", 0) : 0, "%.1f km/h"));
-      setTextIfChanged(distanceValue, formatMetric(showStats ? stats.getFloat(prefix + "distance", 0) : 0, "%.2f km"));
-      long duration = riding ? waitingToMove ? 0 : now - movingSince
+      double tripKm = showStats ? stats.getFloat(prefix + "distance", 0) : 0;
+      updateTripCounter(tripKm, riding);
+      String tripDistance = String.format(java.util.Locale.getDefault(), "%,.2f", tripKm);
+      boolean animateReadouts = riding && pages.getDisplayedChild() == 0;
+      if (gauge.includesReadouts()) {
+        gauge.setReadouts(clock, rideStatus, tripDistance, topValue.getText().toString(), animateReadouts);
+      } else {
+        readouts.update(clock, rideStatus, tripDistance, topValue.getText().toString(), animateReadouts);
+      }
+      mileageButton.setEnabled(!riding);
+      long duration = riding ? waitingToMove ? 0 : RideHistory.duration(stats, movingSince, now)
           : showFinishedRide ? stats.getLong("last_duration", 0) : 0;
       setTextIfChanged(durationValue, formatDuration(duration));
       if (durationMinute >= 0 && riding && duration / 60000 != durationMinute) durationIcon.cue();
@@ -283,7 +336,34 @@ public class MainActivity extends Activity {
       int percent = maxVolume > 0 ? Math.round(100f * audio.getStreamVolume(stream) / maxVolume) : 0;
       mediaVolume.setText("Media volume: " + percent + "%");
       fuelPanel.refresh();
+      if (gauge.includesReadouts()) {
+        gauge.setControls(riding, stats.getBoolean(MileageTest.ACTIVE, false), fuelPanel.reactState());
+        Bundle buds = new Bundle();
+        buds.putString("device", budsState.getText().toString());
+        buds.putInt("volume", percent);
+        buds.putBoolean("connected", connected);
+        buds.putBoolean("auto", connected && !manual);
+        buds.putInt("mode", connected ? confirmed : 0);
+        buds.putInt("pending", connected && !manual && remaining > 0 ? stats.getInt("buds_next_mode", 0) : 0);
+        buds.putString("pulse", modePulse.getVisibility() == View.VISIBLE ? modePulse.getText().toString() : "");
+        boolean needsPermission = budsPermission.getVisibility() == View.VISIBLE;
+        buds.putBoolean("permission", needsPermission);
+        Bundle music = nowPlaying.reactState();
+        gauge.setMedia(music, buds);
+        int panelHeight = 1030 + (music.getBoolean("accessNeeded") ? 48 : 0)
+            + (needsPermission ? 48 : 0) + (buds.getString("pulse", "").isEmpty() ? 0 : 20);
+        ViewGroup.LayoutParams panelLayout = gauge.getLayoutParams();
+        if (panelLayout.height != dp(panelHeight)) {
+          panelLayout.height = dp(panelHeight);
+          gauge.setLayoutParams(panelLayout);
+        }
+      }
       updateHistory(history);
+      if (pages.getDisplayedChild() == 1) publishRideData();
+      long refreshDuration = android.os.SystemClock.elapsedRealtime() - refreshStarted;
+      if (refreshDuration > 250 && getPackageName().endsWith(".rntest")) {
+        android.util.Log.i("RideStartup", "refresh_slow_ms=" + refreshDuration);
+      }
       summaryHandler.postDelayed(this, 500);
     }
   };
@@ -378,10 +458,47 @@ public class MainActivity extends Activity {
   private void updateHistory(String data) {
     if (data.equals(renderedHistory)) return;
     renderedHistory = data;
+    new Thread(() -> {
+      try {
+        org.json.JSONArray saved = new org.json.JSONArray(data);
+        for (int i = 0; i < saved.length(); i++) {
+          org.json.JSONObject ride = saved.getJSONObject(i);
+          org.json.JSONArray route = ride.optJSONArray("route");
+          if (route != null && route.length() > 1) {
+            preparedRoutes.put(ride.optLong("start"), new RideRouteView.Prepared(route));
+          }
+        }
+      } catch (org.json.JSONException invalid) {
+        android.util.Log.w("RideAssistant", "Could not prepare saved routes", invalid);
+      }
+    }, "saved-route-preparation").start();
+    if (reactDataHost != null) {
+      java.util.ArrayList<Bundle> rows = new java.util.ArrayList<>();
+      reactHistoryError = false;
+      try {
+        org.json.JSONArray rides = new org.json.JSONArray(data);
+        java.text.DateFormat date = java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM);
+        for (int i = rides.length() - 1; i >= 0; i--) {
+          org.json.JSONObject ride = rides.getJSONObject(i);
+          Bundle row = new Bundle();
+          row.putString("id", (i + 1) + ":" + ride.optLong("start"));
+          row.putString("title", rideTitle(i + 1, ride));
+          row.putString("date", date.format(new java.util.Date(ride.optLong("start"))));
+          row.putString("distance", distanceReading(ride.optDouble("distance", 0)));
+          rows.add(row);
+        }
+      } catch (org.json.JSONException invalid) {
+        rows.clear();
+        reactHistoryError = true;
+      }
+      reactRides = rows;
+      return;
+    }
     historyList.removeAllViews();
     try {
       org.json.JSONArray rides = new org.json.JSONArray(data);
       java.text.DateFormat date = new java.text.SimpleDateFormat("d MMM\nyyyy", java.util.Locale.getDefault());
+      double totalKm = totalRecordedKm(rides);
       if (rides.length() == 0) historyList.addView(label("No rides yet", 14, MUTED, false));
       for (int i = rides.length() - 1; i >= 0; i--) {
         org.json.JSONObject ride = rides.getJSONObject(i);
@@ -414,7 +531,7 @@ public class MainActivity extends Activity {
         AnimatedIcon details = new AnimatedIcon(this, IconConfig.RIDE_DETAILS, INK);
         details.setPadding(dp(11), dp(11), dp(11), dp(11));
         row.addView(details, new LinearLayout.LayoutParams(dp(48), dp(48)));
-        details.action("View ride " + number + " details", v -> showTripDetails(ride, number));
+        details.action("View ride " + number + " details", v -> showTripDetails(ride, number, totalKm));
         summary.setOnClickListener(v -> details.performClick());
         long identity = ride.optLong("start", number);
         row.setTag(identity);
@@ -442,29 +559,183 @@ public class MainActivity extends Activity {
     newHistoryRows.clear();
   }
 
+  private void publishRideData() {
+    if (reactDataHost == null) return;
+    Bundle state = new Bundle();
+    state.putString("heading", dataSummaryTitle.getText().toString());
+    state.putString("distance", distanceValue.getText().toString());
+    state.putString("duration", durationValue.getText().toString());
+    state.putString("average", averageValue.getText().toString());
+    state.putString("highest", topValue.getText().toString());
+    state.putParcelableArrayList("rides", reactRides);
+    state.putBoolean("historyError", reactHistoryError);
+    state.putBoolean("light", RideTheme.light(this));
+    try {
+      org.json.JSONArray all = new org.json.JSONArray(RideStore.read(
+          getSharedPreferences("ride_speed", MODE_PRIVATE)));
+      state.putString("total", distanceReading(totalRecordedKm(all)));
+      state.putInt("trips", all.length());
+    } catch (org.json.JSONException invalid) {
+      state.putString("total", "—");
+      state.putInt("trips", 0);
+    }
+    if (lastDataSnapshot != null && state.keySet().stream().allMatch(key ->
+        java.util.Objects.equals(state.get(key), lastDataSnapshot.get(key)))) return;
+    Bundle props = new Bundle();
+    props.putParcelableArrayList("rides", reactRides);
+    props.putBoolean("historyError", reactHistoryError);
+    props.putBoolean("light", state.getBoolean("light"));
+    props.putBundle("metrics", stateMetrics(state));
+    if (reactData == null) {
+      reactData = RideReact.of(this).mount("RideData", props);
+      if (reactData == null) return;
+      reactDataHost.addView(reactData, new FrameLayout.LayoutParams(-1, -1));
+    } else {
+      reactData.setAppProperties(props);
+    }
+    lastDataSnapshot = state;
+  }
+
+  private static Bundle stateMetrics(Bundle state) {
+    Bundle metrics = new Bundle(state);
+    metrics.remove("rides");
+    metrics.remove("historyError");
+    metrics.remove("light");
+    return metrics;
+  }
+
+  private void openReactRide(String id) {
+    try {
+      int separator = id.indexOf(':');
+      if (separator < 1) return;
+      int number = Integer.parseInt(id.substring(0, separator));
+      org.json.JSONArray rides = new org.json.JSONArray(RideStore.read(
+          getSharedPreferences("ride_speed", MODE_PRIVATE)));
+      org.json.JSONObject ride = rides.optJSONObject(number - 1);
+      if (ride != null && id.equals(number + ":" + ride.optLong("start"))) {
+        showTripDetails(ride, number, totalRecordedKm(rides));
+      }
+    } catch (org.json.JSONException | NumberFormatException invalid) {
+      android.util.Log.w("RideAssistant", "Could not open saved ride details", invalid);
+    }
+  }
+
   private void openLatestTrip(String history) {
     try {
       org.json.JSONArray rides = new org.json.JSONArray(history);
-      if (rides.length() > 0) showTripDetails(rides.getJSONObject(rides.length() - 1), rides.length());
+      if (rides.length() > 0) showTripDetails(rides.getJSONObject(rides.length() - 1), rides.length(), totalRecordedKm(rides));
     } catch (org.json.JSONException error) {
       showMessage(status, "The ride summary could not be read.");
     }
   }
 
-  private void showTripDetails(org.json.JSONObject ride, int trip) {
+
+  private static String distanceReading(double km) {
+    return String.format(java.util.Locale.getDefault(), "%,.2f km", km);
+  }
+
+  private static double totalRecordedKm(org.json.JSONArray rides) {
+    double total = 0;
+    for (int i = 0; i < rides.length(); i++) {
+      org.json.JSONObject ride = rides.optJSONObject(i);
+      if (ride != null) total += Math.max(0, ride.optDouble("distance", 0));
+    }
+    return total;
+  }
+
+  private void mileageTest(android.content.SharedPreferences prefs) {
+    if (prefs.contains("ride_started")) return;
+    if (!prefs.getBoolean(MileageTest.ACTIVE, false)) {
+      MileageTest.start(prefs);
+      mileageButton.setText("Stop mileage test");
+      return;
+    }
+    float km = prefs.getFloat(MileageTest.KM, 0);
+    if (km <= 0) {
+      ThemedSheet empty = new ThemedSheet(this, "Mileage test");
+      empty.message("No distance recorded yet. Start a GPS ride to collect data.");
+      empty.button("Keep testing", true, empty::dismiss);
+      empty.button("Cancel test", false, () -> {
+        empty.dismiss();
+        prefs.edit().remove(MileageTest.ACTIVE).apply();
+        mileageButton.setText("Start mileage test");
+      });
+      empty.show();
+      return;
+    }
+    ThemedSheet confirm = new ThemedSheet(this, "Finish mileage test?");
+    confirm.message(distanceReading(km) + " recorded. Confirm you used 1 litre of petrol.");
+    confirm.button("Confirm 1 litre", true, () -> {
+      confirm.dismiss();
+      String result = String.format(java.util.Locale.getDefault(),
+          "%.1f km/L · Based on 1 L confirmed by you\n\nSteady cruising: %.2f km\nVarying speed: %.2f km\nStrong acceleration events: %d",
+          km, prefs.getFloat(MileageTest.STEADY, 0), prefs.getFloat(MileageTest.VARYING, 0),
+          prefs.getInt(MileageTest.EVENTS, 0));
+      prefs.edit().remove(MileageTest.ACTIVE).apply();
+      mileageButton.setText("Start mileage test");
+      ThemedSheet done = new ThemedSheet(this, "Mileage test result");
+      done.message(result);
+      done.button("Done", true, done::dismiss);
+      done.show();
+    });
+    confirm.button("Keep testing", false, confirm::dismiss);
+    confirm.show();
+  }
+  private void updateTripCounter(double km, boolean riding) {
+    String reading = distanceReading(km);
+    if (reading.contentEquals(distanceValue.getText())) return;
+    distanceValue.animate().cancel();
+    distanceValue.setTranslationY(0);
+    distanceValue.setText(reading);
+    if (riding && km > 0 && pages.getDisplayedChild() == 1
+        && android.animation.ValueAnimator.areAnimatorsEnabled()) {
+      distanceValue.setTranslationY(dp(3));
+      distanceValue.animate().translationY(0).setDuration(140)
+          .setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
+    }
+  }
+
+  private void showTripDetails(org.json.JSONObject ride, int trip, double totalKm) {
     if (ride == null || tripDialog != null) return;
     org.json.JSONArray points = ride.optJSONArray("route");
     android.app.Dialog dialog = new android.app.Dialog(this,
         android.R.style.Theme_Material_NoActionBar);
     tripDialog = dialog;
-    dialog.setOnDismissListener(unused -> tripDialog = null);
+    java.util.ArrayList<com.facebook.react.ReactRootView> detailRoots = new java.util.ArrayList<>();
+    TripStreetMap[] activeStreetMap = new TripStreetMap[1];
+    dialog.setOnDismissListener(unused -> {
+      for (com.facebook.react.ReactRootView root : detailRoots) root.unmountReactApplication();
+      if (activeStreetMap[0] != null) {
+        activeStreetMap[0].onPause();
+        activeStreetMap[0].destroy();
+      }
+      tripDialog = null;
+      detailThemed.clear();
+    });
     ScrollView scroll = new ScrollView(this);
     scroll.setBackgroundColor(BACK);
+    detailThemed.add(() -> {
+      scroll.setBackgroundColor(BACK);
+      dialog.getWindow().setNavigationBarColor(BACK);
+    });
     LinearLayout content = new LinearLayout(this);
     content.setOrientation(LinearLayout.VERTICAL);
     content.setPadding(dp(16), dp(20), dp(16), dp(20));
     scroll.addView(content);
     dialog.setContentView(scroll);
+    if (reactDataHost != null) {
+      Bundle props = new Bundle();
+      props.putString("title", "Ride " + trip);
+      props.putString("date", java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM)
+          .format(new java.util.Date(ride.optLong("start"))));
+      props.putString("distance", distanceReading(ride.optDouble("distance", 0)));
+      props.putString("duration", formatDuration(ride.optLong("duration")));
+      props.putString("average", formatMetric((float) ride.optDouble("average", 0), "%.1f km/h"));
+      props.putString("highest", formatMetric((float) ride.optDouble("top", 0), "%.1f km/h"));
+      props.putString("total", distanceReading(totalKm));
+      addReactDetail(content, detailRoots, "RideDetailHeader", props, 246);
+    }
+    if (detailRoots.isEmpty()) {
     LinearLayout heading = new LinearLayout(this);
     heading.setGravity(Gravity.CENTER_VERTICAL);
     AnimatedIcon back = new AnimatedIcon(this, IconConfig.BACK, INK);
@@ -485,13 +756,17 @@ public class MainActivity extends Activity {
     java.text.DateFormat date = java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM);
     content.addView(label(date.format(new java.util.Date(ride.optLong("start"))), 15, INK, false));
     LinearLayout firstMetrics = new LinearLayout(this);
-    compactMetric(firstMetrics, "Distance", formatMetric((float) ride.optDouble("distance", 0), "%.2f km"));
+    compactMetric(firstMetrics, "Trip distance", distanceReading(ride.optDouble("distance", 0)));
     compactMetric(firstMetrics, "Duration", formatDuration(ride.optLong("duration")));
     content.addView(firstMetrics);
     LinearLayout secondMetrics = new LinearLayout(this);
     compactMetric(secondMetrics, "Average", formatMetric((float) ride.optDouble("average", 0), "%.1f km/h"));
-    compactMetric(secondMetrics, "Top", formatMetric((float) ride.optDouble("top", 0), "%.1f km/h"));
+    compactMetric(secondMetrics, "Highest speed", formatMetric((float) ride.optDouble("top", 0), "%.1f km/h"));
     content.addView(secondMetrics);
+    LinearLayout allRides = new LinearLayout(this);
+    compactMetric(allRides, "Total recorded distance · all saved rides", distanceReading(totalKm));
+    content.addView(allRides);
+    }
     divider(content, 9);
 
     LinearLayout routeHeading = new LinearLayout(this);
@@ -501,18 +776,23 @@ public class MainActivity extends Activity {
     TextView routeTitle = label("GPS route", 18, INK, true);
     routeTitle.setPadding(dp(6), 0, 0, 0);
     routeHeading.addView(routeTitle, new LinearLayout.LayoutParams(0, -2, 1));
-    TextView legend = label("Below average", 12, 0xffffbf59, false);
+    TextView legend = label("Below average", 12, RideTheme.color(this, "warn"), false);
     legend.setVisibility(View.INVISIBLE);
     routeHeading.addView(legend);
     content.addView(routeHeading, new LinearLayout.LayoutParams(-1, dp(44)));
-    android.widget.Button mapSwitch = new android.widget.Button(this,
-        null, android.R.attr.borderlessButtonStyle);
-    mapSwitch.setTextColor(MINT);
-    mapSwitch.setAllCaps(false);
-    mapSwitch.setVisibility(View.GONE);
-    routeHeading.addView(mapSwitch);
     FrameLayout map = new FrameLayout(this);
     map.setBackground(surface(PANEL, LINE));
+    detailThemed.add(() -> {
+      gpsIcon.setIconColor(MINT);
+      routeTitle.setTextColor(INK);
+      legend.setTextColor(RideTheme.color(this, "warn"));
+      map.setBackground(surface(PANEL, LINE));
+      for (int i = 0; i < map.getChildCount(); i++) {
+        View child = map.getChildAt(i);
+        if (child instanceof TripStreetMap) ((TripStreetMap) child).applyTheme();
+        else child.invalidate();
+      }
+    });
     map.setClipToOutline(true);
     int mapHeight = Math.max(dp(280), Math.round(getResources().getDisplayMetrics().heightPixels * .43f));
     content.addView(map, new LinearLayout.LayoutParams(-1, mapHeight));
@@ -535,7 +815,12 @@ public class MainActivity extends Activity {
       new Thread(() -> {
         RideRouteView.Prepared prepared = null;
         try {
-          prepared = new RideRouteView.Prepared(points);
+          long routeId = ride.optLong("start");
+          prepared = preparedRoutes.get(routeId);
+          if (prepared == null) {
+            prepared = new RideRouteView.Prepared(points);
+            preparedRoutes.put(routeId, prepared);
+          }
         } catch (org.json.JSONException invalid) {
           android.util.Log.w("RideAssistant", "Could not read saved route", invalid);
         }
@@ -554,18 +839,7 @@ public class MainActivity extends Activity {
           if (TripStreetMap.available(this)) {
             TripStreetMap streets = new TripStreetMap(this, result, average);
             map.addView(streets, new FrameLayout.LayoutParams(-1, -1));
-            dialog.setOnDismissListener(unused -> {
-              streets.onPause();
-              streets.onDestroy();
-              tripDialog = null;
-            });
-            mapSwitch.setText("Track only");
-            mapSwitch.setVisibility(View.VISIBLE);
-            mapSwitch.setOnClickListener(v -> {
-              boolean showing = streets.getVisibility() == View.VISIBLE;
-              streets.setVisibility(showing ? View.GONE : View.VISIBLE);
-              mapSwitch.setText(showing ? "Street map" : "Track only");
-            });
+            activeStreetMap[0] = streets;
           }
           legend.setVisibility(View.VISIBLE);
           legend.setContentDescription("Amber means below average for " + formatDuration(route.belowAverageMillis()));
@@ -583,18 +857,48 @@ public class MainActivity extends Activity {
         }
       }, "ride-route-loader").start();
     }
+    boolean reactFooter = false;
+    if (!detailRoots.isEmpty()) {
+      Bundle props = new Bundle();
+      props.putString("start", android.text.format.DateFormat.format("h:mm a", ride.optLong("start")).toString());
+      props.putString("end", android.text.format.DateFormat.format("h:mm a", ride.optLong("end")).toString());
+      double litres = ride.optDouble("fuel_l", 0);
+      double km = ride.optDouble("distance", 0);
+      boolean fuelAvailable = ride.has("fuel_l");
+      props.putString("fuel", fuelAvailable ? String.format(java.util.Locale.getDefault(), "%.2f L", litres) : "Unavailable");
+      if (fuelAvailable) {
+        props.putString("mileage", litres > 0 && km > 0
+            ? String.format(java.util.Locale.getDefault(), "%.1f km/L", km / litres) : "—");
+        props.putString("cost", String.format(java.util.Locale.getDefault(), "₹%.2f", ride.optDouble("fuel_cost", 0)));
+      }
+      reactFooter = addReactDetail(content, detailRoots, "RideDetailFooter", props, fuelAvailable ? 170 : 115);
+    }
+    if (!reactFooter) {
     LinearLayout endpoints = new LinearLayout(this);
     endpoints.setPadding(0, dp(10), 0, 0);
     endpoint(endpoints, "Start", ride.optLong("start"), IconConfig.ROUTE_START, MINT, true);
     endpoint(endpoints, "End", ride.optLong("end"), IconConfig.ROUTE_END, AnimatedIcon.RED, true);
     content.addView(endpoints);
+    }
     content.addView(places);
-    divider(content, 9);
-    content.addView(FuelPanel.tripSummary(this, ride));
+    if (!reactFooter) {
+      divider(content, 9);
+      content.addView(FuelPanel.tripSummary(this, ride));
+    }
     dialog.show();
     dialog.getWindow().setLayout(-1, -1);
     dialog.getWindow().setNavigationBarColor(BACK);
     hideStatusBar(dialog.getWindow());
+  }
+
+  private boolean addReactDetail(LinearLayout content, java.util.List<com.facebook.react.ReactRootView> roots,
+      String component, Bundle props, int height) {
+    com.facebook.react.ReactRootView root = RideReact.of(this).mount(component, props);
+    if (root == null) return false;
+    roots.add(root);
+    float fontScale = Math.max(1f, getResources().getConfiguration().fontScale);
+    content.addView(root, new LinearLayout.LayoutParams(-1, dp(Math.round(height * fontScale))));
+    return true;
   }
 
   @SuppressWarnings("deprecation")
@@ -689,6 +993,10 @@ public class MainActivity extends Activity {
 
   @Override protected void onResume() {
     super.onResume();
+    long resumeStarted = android.os.SystemClock.elapsedRealtime();
+    RideReact.of(this).resume();
+    if (rideTools != null) rideTools.setActive(pages.getDisplayedChild() == 2);
+    if (navigationPage != null) navigationPage.setActive(pages.getDisplayedChild() == 3);
     requestHighRefreshRate(getWindow());
     android.content.SharedPreferences prefs = getSharedPreferences("ride_speed", MODE_PRIVATE);
     if (RideHistory.recoverInterruptedRide(prefs)) {
@@ -699,9 +1007,17 @@ public class MainActivity extends Activity {
     prefs.registerOnSharedPreferenceChangeListener(gpsUpdates);
     summaryHandler.post(refreshSpeed);
     nowPlaying.start();
+    if (getPackageName().endsWith(".rntest")) {
+      android.util.Log.i("RideStartup", "media_start_ms="
+          + (android.os.SystemClock.elapsedRealtime() - resumeStarted));
+    }
     setup.offerFirstRun();
     setup.refresh();
     FuelTracking.checkReminder(this, prefs);
+    if (getPackageName().endsWith(".rntest")) {
+      android.util.Log.i("RideStartup", "resume_end_ms="
+          + (android.os.SystemClock.elapsedRealtime() - resumeStarted));
+    }
   }
 
   private void refillSaved() {
@@ -709,6 +1025,38 @@ public class MainActivity extends Activity {
     if (!prefs.contains(FuelTracking.REMAINING) || !requestNotificationsIfNeeded(prefs)) {
       FuelTracking.checkReminder(this, prefs);
     }
+  }
+
+  void refreshReactFuel() {
+    if (fuelPanel != null) {
+      fuelPanel.refresh();
+      if (gauge != null && gauge.includesReadouts()) {
+        android.content.SharedPreferences prefs = getSharedPreferences("ride_speed", MODE_PRIVATE);
+        gauge.setControls(riding, prefs.getBoolean(MileageTest.ACTIVE, false), fuelPanel.reactState());
+      }
+    }
+    refillSaved();
+  }
+
+  boolean isSetupShowing() { return setup != null && setup.isShowing(); }
+
+  private void replayTutorial() {
+    getSharedPreferences("ride_onboarding", MODE_PRIVATE).edit().putBoolean("tutorial_seen", false).apply();
+    rideTab.setChecked(true);
+  }
+
+  boolean deleteAllRideData() {
+    if (riding) return false;
+    android.content.SharedPreferences prefs = getSharedPreferences("ride_speed", MODE_PRIVATE);
+    android.content.SharedPreferences.Editor edit = prefs.edit();
+    RideStore.clear(prefs, edit);
+    FuelTracking.clearRideLedger(edit);
+    if (!edit.commit()) return false;
+    preparedRoutes.clear();
+    updateHistory("[]");
+    publishRideData();
+    if (fuelPanel != null) fuelPanel.refresh();
+    return true;
   }
 
   private boolean requestNotificationsIfNeeded(android.content.SharedPreferences prefs) {
@@ -760,6 +1108,9 @@ public class MainActivity extends Activity {
     }
   }
   @Override protected void onPause() {
+    RideReact.of(this).pause();
+    if (rideTools != null) rideTools.setActive(false);
+    if (navigationPage != null) navigationPage.setActive(false);
     summaryHandler.removeCallbacks(returnToDial);
     dialFocusActive = false;
     dashboardTouched = false;
@@ -784,6 +1135,11 @@ public class MainActivity extends Activity {
     if (accuracyWarning != null) accuracyWarning.dismiss();
     setup.close();
     nowPlaying.close();
+    if (navigationPage != null) navigationPage.dispose();
+    if (readouts != null) readouts.close();
+    if (gauge != null) gauge.close();
+    if (reactData != null) reactData.unmountReactApplication();
+    RideReact.of(this).destroy();
     super.onDestroy();
   }
 
@@ -832,12 +1188,20 @@ public class MainActivity extends Activity {
 
   @Override public void onCreate(Bundle b) {
     super.onCreate(b);
+    RideTheme.applyNightMode(this);
+    shownLight = RideTheme.light(this);
+    BACK = RideTheme.back(this);
+    PANEL = RideTheme.panel(this);
+    MINT = RideTheme.accent(this);
+    INK = RideTheme.ink(this);
+    MUTED = RideTheme.muted(this);
+    LINE = RideTheme.line(this);
     setup = new RideSetup(this);
     audio = getSystemService(android.media.AudioManager.class);
-    getWindow().setNavigationBarColor(BACK);
+    getWindow().setNavigationBarColor(RideTheme.back(this));
     LinearLayout screen = new LinearLayout(this);
     screen.setOrientation(LinearLayout.VERTICAL);
-    screen.setBackgroundColor(BACK);
+    screen.setBackgroundColor(RideTheme.back(this));
     pages = new ViewAnimator(this);
     screen.addView(pages, new LinearLayout.LayoutParams(-1, 0, 1));
     ScrollView scroll = new ScrollView(this);
@@ -848,6 +1212,7 @@ public class MainActivity extends Activity {
     LinearLayout box = new LinearLayout(this);
     box.setOrientation(LinearLayout.VERTICAL);
     box.setPadding(dp(16), dp(16), dp(16), dp(18));
+    dashboardBox = box;
     scroll.addView(box);
     screen.setOnApplyWindowInsetsListener((view, insets) -> {
       if (android.os.Build.VERSION.SDK_INT >= 30) {
@@ -857,6 +1222,10 @@ public class MainActivity extends Activity {
       }
       return insets;
     });
+    // The view tree is rebuilt with generated tab IDs on a theme change. Restoring the old
+    // hierarchy can apply a saved non-button state to a RadioButton and crash on recreation.
+    // Ride/session state is stored separately; keep only our explicit Activity state bundle.
+    screen.setSaveFromParentEnabled(false);
     setContentView(screen);
     hideStatusBar(getWindow());
     android.content.SharedPreferences ridePrefs = getSharedPreferences("ride_speed", MODE_PRIVATE);
@@ -871,43 +1240,39 @@ public class MainActivity extends Activity {
     dialScaleButton.setPadding(dp(3), dp(4), dp(3), dp(4));
     rangeSwitch.addView(dialScaleButton, new LinearLayout.LayoutParams(dp(48), dp(48)));
     header.addView(rangeSwitch);
-    dialScaleButton.action("Dial range", v -> {
-      boolean adaptive = !ridePrefs.getBoolean("adaptive_dial", true);
-      ridePrefs.edit().putBoolean("adaptive_dial", adaptive).apply();
-      showDialMode(adaptive, true);
-      gauge.setRange(currentDialRange(ridePrefs, adaptive));
-    });
+    dialScaleButton.action("Dial range", v -> toggleAdaptiveDial());
     rangeLabel.setOnClickListener(v -> dialScaleButton.performClick());
     showDialMode(ridePrefs.getBoolean("adaptive_dial", true), false);
-    box.addView(header);
-
-    gauge = new SpeedGauge(this, currentDialRange(ridePrefs, ridePrefs.getBoolean("adaptive_dial", true)));
-    box.addView(gauge, new LinearLayout.LayoutParams(-1, dp(226)));
-    LinearLayout clockRow = new LinearLayout(this);
-    clockRow.setGravity(Gravity.CENTER_VERTICAL);
-    clockIcon = new AnimatedIcon(this, IconConfig.CLOCK, INK);
-    clockRow.addView(clockIcon, new LinearLayout.LayoutParams(dp(20), dp(26)));
-    dashboardClock = label("", 16, INK, true);
-    dashboardClock.setPadding(dp(4), 0, 0, 0);
-    clockRow.addView(dashboardClock);
-    savedStatus = label("", 11, MUTED, false);
-    savedStatus.setMaxLines(2);
-    savedStatus.setPadding(dp(6), 0, 0, 0);
-    savedStatus.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
-    clockRow.addView(savedStatus, new LinearLayout.LayoutParams(0, -2, 1));
-    box.addView(clockRow, new LinearLayout.LayoutParams(-1, dp(34)));
+    boolean adaptive = ridePrefs.getBoolean("adaptive_dial", true);
+    gauge = new RideDial(this, currentDialRange(ridePrefs, adaptive), adaptive);
+    if (!gauge.includesReadouts()) box.addView(header);
+    box.addView(gauge, new LinearLayout.LayoutParams(-1, dp(gauge.includesReadouts() ? 1030 : 226)));
+    if (!gauge.includesReadouts()) {
+      readouts = new RideReadouts(this);
+      box.addView(readouts, new LinearLayout.LayoutParams(-1, dp(104)));
+    }
+    mileageButton = new android.widget.Button(this);
+    mileageButton.setAllCaps(false);
+    mileageButton.setMinHeight(dp(48));
+    mileageButton.setTextColor(MINT);
+    mileageButton.setBackground(new android.graphics.drawable.RippleDrawable(
+        android.content.res.ColorStateList.valueOf(0x3459f5cf), surface(PANEL, LINE), null));
+    mileageButton.setText(ridePrefs.getBoolean(MileageTest.ACTIVE, false)
+        ? "Stop mileage test" : "Start mileage test");
+    mileageButton.setOnClickListener(v -> mileageTest(ridePrefs));
+    if (!gauge.includesReadouts()) box.addView(mileageButton);
     fuelPanel = new FuelPanel(this, ridePrefs, this::refillSaved);
     LinearLayout.LayoutParams fuelLayout = new LinearLayout.LayoutParams(-1, -2);
     fuelLayout.topMargin = dp(8);
-    box.addView(fuelPanel, fuelLayout);
+    if (!gauge.includesReadouts()) box.addView(fuelPanel, fuelLayout);
     rideButton = new RideSlider(this);
     LinearLayout.LayoutParams rideLayout = new LinearLayout.LayoutParams(-1, dp(64));
     rideLayout.topMargin = dp(10);
-    box.addView(rideButton, rideLayout);
+    if (!gauge.includesReadouts()) box.addView(rideButton, rideLayout);
     rideButton.setOnClickListener(v -> {
       if (riding) {
-        historyBeforeEnd = getSharedPreferences("ride_speed", MODE_PRIVATE)
-            .getString(RideHistory.KEY, "[]");
+        historyBeforeEnd = RideStore.read(
+            getSharedPreferences("ride_speed", MODE_PRIVATE));
         stopService(new Intent(this, SpeedService.class));
         rideButton.setRiding(false);
         showMessage(status, "");
@@ -920,11 +1285,13 @@ public class MainActivity extends Activity {
     nowPlaying.setMusicEnabled(earbudsPresent);
     LinearLayout.LayoutParams musicLayout = new LinearLayout.LayoutParams(-1, -2);
     musicLayout.topMargin = dp(14);
-    box.addView(nowPlaying, musicLayout);
-    divider(box, 5);
+    if (!gauge.includesReadouts()) {
+      box.addView(nowPlaying, musicLayout);
+      divider(box, 5);
+    }
     LinearLayout budsHeader = new LinearLayout(this);
     budsHeader.setGravity(Gravity.CENTER_VERTICAL);
-    box.addView(budsHeader);
+    if (!gauge.includesReadouts()) box.addView(budsHeader);
     earbudsIcon = new AnimatedIcon(this, IconConfig.EARBUDS, MUTED);
     budsHeader.addView(earbudsIcon, new LinearLayout.LayoutParams(dp(26), dp(30)));
     LinearLayout budsLabels = new LinearLayout(this);
@@ -942,13 +1309,14 @@ public class MainActivity extends Activity {
     autoButton.setOnClickListener(v -> toggleAutomaticBuds());
     modePulse = label("", 13, MINT, true);
     modePulse.setVisibility(View.GONE);
-    box.addView(modePulse);
+    if (!gauge.includesReadouts()) box.addView(modePulse);
     modes = new BudsModeSelector(this);
-    box.addView(modes, new LinearLayout.LayoutParams(-1, dp(50)));
+    if (!gauge.includesReadouts()) box.addView(modes, new LinearLayout.LayoutParams(-1, dp(50)));
     addModeButton(modes, "ANC", 0x08);
     addModeButton(modes, "Normal", 0x01);
     addModeButton(modes, "Transparency", 0x02);
     budsPermission = control(box, "Allow Nearby devices", false, false);
+    if (gauge.includesReadouts()) box.removeView(budsPermission);
     budsPermission.setOnClickListener(v -> requestPermissions(
         new String[]{Manifest.permission.BLUETOOTH_CONNECT}, 5));
     updateBudsAvailability(budsConnected, earbudsPresent);
@@ -957,9 +1325,116 @@ public class MainActivity extends Activity {
     box.addView(status);
     showMessage(status, "");
     addRideDataTab(screen, b != null && b.getBoolean("ride_data_open"));
+    if (b != null) {
+      int restoredTab = b.getInt("selected_tab", 0);
+      if (restoredTab == 2) toolsTab.setChecked(true);
+      else if (restoredTab == 3) navigationTab.setChecked(true);
+      else if (restoredTab == 4) settingsTab.setChecked(true);
+    }
+    if (b == null) openNavigationIntent(getIntent());
+  }
+
+  void toggleAdaptiveDial() {
+    android.content.SharedPreferences prefs = getSharedPreferences("ride_speed", MODE_PRIVATE);
+    boolean adaptive = !prefs.getBoolean("adaptive_dial", true);
+    prefs.edit().putBoolean("adaptive_dial", adaptive).apply();
+    gauge.setRange(currentDialRange(prefs, adaptive));
+    showDialMode(adaptive, true);
+  }
+
+  void reactRideAction(String action) {
+    if (action.startsWith("sheet:")) { ThemedSheet.react(action); return; }
+    if ("history:close".equals(action)) {
+      if (tripDialog != null) tripDialog.dismiss();
+      return;
+    }
+    if ("data:settings".equals(action)) {
+      if (settingsTab != null) settingsTab.setChecked(true);
+      return;
+    }
+    if (action.startsWith("history:")) {
+      if (reactDataHost != null && pages.getDisplayedChild() == 1) openReactRide(action.substring(8));
+      return;
+    }
+    if (action.startsWith("music:")) {
+      nowPlaying.reactAction(action.substring(6));
+      return;
+    }
+    if (action.startsWith("buds:")) {
+      switch (action.substring(5)) {
+        case "anc": setEarbudMode(8); return;
+        case "normal": setEarbudMode(1); return;
+        case "transparency": setEarbudMode(2); return;
+        case "auto": toggleAutomaticBuds(); return;
+        case "permission": budsPermission.performClick(); return;
+        default: return;
+      }
+    }
+    if (action.startsWith("tools:")) {
+      if (rideTools != null) rideTools.reactAction(action.substring(6));
+      return;
+    }
+    if (action.startsWith("navigation:")) {
+      if (navigationPage != null) navigationPage.reactAction(action.substring(11));
+      return;
+    }
+    if (action.startsWith("settings:theme:")) {
+      try {
+        int mode = Integer.parseInt(action.substring("settings:theme:".length()));
+        if (mode >= 0 && mode < RideTheme.MODES.length) RideTheme.select(this, mode);
+      } catch (NumberFormatException ignored) { }
+      return;
+    }
+    if ("settings:tutorial".equals(action)) {
+      replayTutorial();
+      return;
+    }
+    if ("settings:fuel".equals(action)) {
+      if (rideTab != null) rideTab.setChecked(true);
+      if (fuelPanel != null) fuelPanel.showTankSettings();
+      return;
+    }
+    switch (action) {
+      case "ride":
+        rideButton.performClick();
+        break;
+      case "mileage":
+        if (!riding) mileageButton.performClick();
+        break;
+      case "refill":
+        fuelPanel.showRefill();
+        break;
+      case "tank":
+        fuelPanel.showTankSettings();
+        break;
+      default:
+        return;
+    }
+  }
+
+  void reactSeekMusic(double fraction) {
+    nowPlaying.reactSeek(fraction);
+  }
+
+  Bundle reactToolSnapshot(String kind) {
+    return rideTools == null ? new Bundle() : rideTools.snapshot(kind);
+  }
+
+  Bundle reactLiveTool(String command, String kind) {
+    if (rideTools == null) return new Bundle();
+    switch (command) {
+      case "open": rideTools.openLiveTool(kind); break;
+      case "close": rideTools.closeLiveTool(); break;
+      case "arm": rideTools.armLiveTool(); break;
+      case "reset": rideTools.resetLiveToolPeak(); break;
+      case "snapshot": break;
+      default: return new Bundle();
+    }
+    return rideTools.liveToolSnapshot();
   }
 
   private void showDialMode(boolean adaptive, boolean animate) {
+    if (gauge != null) gauge.setAdaptive(adaptive);
     dialScaleButton.setSelected(adaptive);
     dialScaleButton.setIconColor(adaptive ? MINT : MUTED);
     dialScaleButton.showState(adaptive, animate);
@@ -975,6 +1450,7 @@ public class MainActivity extends Activity {
   private void divider(LinearLayout parent, int top) {
     View rule = new View(this);
     rule.setBackgroundColor(LINE);
+    if (tripDialog != null) detailThemed.add(() -> rule.setBackgroundColor(LINE));
     LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(1));
     lp.topMargin = dp(top);
     lp.bottomMargin = dp(top);
@@ -1012,7 +1488,8 @@ public class MainActivity extends Activity {
     body.setOrientation(LinearLayout.VERTICAL);
     body.setPadding(dp(16), dp(14), dp(16), dp(18));
     data.addView(body);
-    pages.addView(data, new FrameLayout.LayoutParams(-1, -1));
+    if (gauge.includesReadouts()) reactDataHost = new FrameLayout(this);
+    pages.addView(reactDataHost == null ? data : reactDataHost, new FrameLayout.LayoutParams(-1, -1));
     body.addView(label("Ride Assistant", 26, INK, true));
     divider(body, 12);
     TextView title = label("Ride Data", 25, INK, true);
@@ -1033,7 +1510,7 @@ public class MainActivity extends Activity {
     LinearLayout distance = new LinearLayout(this);
     distance.setOrientation(LinearLayout.VERTICAL);
     readings.addView(distance, new LinearLayout.LayoutParams(0, -2, 1.06f));
-    distanceValue = readout(distance, "Distance", 32, MINT, false);
+    distanceValue = readout(distance, "Trip odometer", 24, MINT, false);
     View separator = new View(this);
     separator.setBackgroundColor(LINE);
     readings.addView(separator, new LinearLayout.LayoutParams(dp(1), dp(174)));
@@ -1045,7 +1522,7 @@ public class MainActivity extends Activity {
     divider(rest, 0);
     averageValue = readout(rest, "Average speed", 22, INK, false);
     divider(rest, 0);
-    topValue = readout(rest, "Top speed", 22, INK, false);
+    topValue = readout(rest, "Highest speed", 22, INK, false);
     body.addView(readings);
     divider(body, 10);
     TextView historyHeading = label("Ride history", 20, INK, true);
@@ -1061,6 +1538,17 @@ public class MainActivity extends Activity {
     tabs.setOrientation(LinearLayout.HORIZONTAL);
     rideTab = addTab(tabs, "Ride");
     RadioButton dataTab = addTab(tabs, "Ride Data");
+    toolsTab = addTab(tabs, "Tools");
+    navigationTab = addTab(tabs, "Navigation");
+    navigationTab.setTextSize(13);
+    settingsTab = addTab(tabs, "Settings");
+    settingsTab.setTextSize(13);
+    rideTools = new RideTools(this, getSharedPreferences("ride_speed", MODE_PRIVATE));
+    pages.addView(rideTools, new FrameLayout.LayoutParams(-1, -1));
+    navigationPage = new NavigationPage(this, this::openLocalAudio);
+    pages.addView(navigationPage, new FrameLayout.LayoutParams(-1, -1));
+    rideSettings = new RideSettings(this, this::replayTutorial);
+    pages.addView(rideSettings, new FrameLayout.LayoutParams(-1, -1));
     bar.addView(tabs, new FrameLayout.LayoutParams(-1, -2));
     LinearLayout icons = new LinearLayout(this);
     icons.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
@@ -1068,14 +1556,52 @@ public class MainActivity extends Activity {
     rideDataIcon = new AnimatedIcon(this, IconConfig.RIDE_DATA, MUTED);
     icons.addView(rideIcon, new LinearLayout.LayoutParams(0, dp(22), 1));
     icons.addView(rideDataIcon, new LinearLayout.LayoutParams(0, dp(22), 1));
+    icons.addView(new AnimatedIcon(this, IconConfig.GPS, MUTED), new LinearLayout.LayoutParams(0, dp(22), 1));
+    icons.addView(new AnimatedIcon(this, IconConfig.ROUTE_START, MUTED), new LinearLayout.LayoutParams(0, dp(22), 1));
+    icons.addView(new AnimatedIcon(this, IconConfig.ADAPTIVE, MUTED), new LinearLayout.LayoutParams(0, dp(22), 1));
     FrameLayout.LayoutParams iconLayout = new FrameLayout.LayoutParams(-1, dp(22), Gravity.TOP);
     iconLayout.topMargin = dp(7);
     bar.addView(icons, iconLayout);
-    tabs.setOnCheckedChangeListener((group, selected) -> showTab(selected == dataTab.getId()));
+    tabs.setOnCheckedChangeListener((group, selected) -> showTab(selected == settingsTab.getId() ? 4 : selected == navigationTab.getId() ? 3 : selected == toolsTab.getId() ? 2 : selected == dataTab.getId() ? 1 : 0));
     tabs.check(dataOpen ? dataTab.getId() : rideTab.getId());
+    themed.add(() -> {
+      screen.setBackgroundColor(BACK);
+      bar.setBackgroundColor(PANEL);
+      for (int i = 0; i < tabs.getChildCount(); i++) styleTab((RadioButton) tabs.getChildAt(i));
+      for (int i = 0; i < icons.getChildCount(); i++) ((AnimatedIcon) icons.getChildAt(i)).setIconColor(MUTED);
+      int page = pages.getDisplayedChild();
+      rideIcon.setIconColor(page != 0 ? MUTED : MINT);
+      rideDataIcon.setIconColor(page == 1 ? MINT : MUTED);
+      rideTools.setBackgroundColor(BACK);
+      navigationPage.applyTheme();
+      rideSettings.applyTheme(this);
+    });
+    styleSystemBars();
     screen.addView(bar, new LinearLayout.LayoutParams(-1, -2));
   }
 
+  @Override protected void onNewIntent(Intent intent) {
+    super.onNewIntent(intent);
+    openNavigationIntent(intent);
+  }
+
+  private void openNavigationIntent(Intent intent) {
+    if (intent == null || navigationTab == null) return;
+    if (Intent.ACTION_SEND.equals(intent.getAction()) && "text/plain".equals(intent.getType())) {
+      navigationTab.setChecked(true);
+      CharSequence value = intent.getCharSequenceExtra(Intent.EXTRA_TEXT);
+      if (value != null) {
+        String shared = value.toString();
+        String subject = intent.getStringExtra(Intent.EXTRA_SUBJECT);
+        if (subject != null && shared.contains("https://") && NavigationRoute.sharedSearchQuery(shared).isEmpty()) {
+          shared = subject + "\n" + shared;
+        }
+        navigationPage.accept(shared);
+      }
+    } else if (intent.getBooleanExtra("open_navigation", false)) {
+      navigationTab.setChecked(true);
+    }
+  }
   private RadioButton addTab(RadioGroup tabs, String title) {
     RadioButton tab = new RadioButton(this);
     tab.setId(View.generateViewId());
@@ -1085,6 +1611,14 @@ public class MainActivity extends Activity {
     tab.setGravity(Gravity.CENTER);
     tab.setPadding(0, dp(21), 0, 0);
     tab.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+    styleTab(tab);
+    RadioGroup.LayoutParams layout = new RadioGroup.LayoutParams(0, dp(56), 1);
+    layout.setMargins(dp(4), 0, dp(4), 0);
+    tabs.addView(tab, layout);
+    return tab;
+  }
+
+  private void styleTab(RadioButton tab) {
     int[] checked = {android.R.attr.state_checked};
     tab.setTextColor(new ColorStateList(new int[][]{checked, new int[0]}, new int[]{MINT, MUTED}));
     android.graphics.drawable.StateListDrawable track = new android.graphics.drawable.StateListDrawable();
@@ -1092,27 +1626,68 @@ public class MainActivity extends Activity {
     underline.setColor(MINT);
     underline.setCornerRadius(dp(2));
     android.graphics.drawable.LayerDrawable active = new android.graphics.drawable.LayerDrawable(
-        new android.graphics.drawable.Drawable[]{new android.graphics.drawable.ColorDrawable(0xff152728), underline});
+        new android.graphics.drawable.Drawable[]{new android.graphics.drawable.ColorDrawable(
+            RideTheme.color(this, "tabOn")), underline});
     active.setLayerSize(1, dp(72), dp(2));
     active.setLayerGravity(1, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-    track.addState(new int[]{android.R.attr.state_focused}, surface(0xff1c3539, MINT));
+    track.addState(new int[]{android.R.attr.state_focused}, surface(
+        RideTheme.color(this, "tabFocus"), MINT));
     track.addState(checked, active);
     track.addState(new int[0], new android.graphics.drawable.ColorDrawable(PANEL));
     tab.setBackground(new android.graphics.drawable.RippleDrawable(
         ColorStateList.valueOf(0x3359f5cf), track, null));
-    RadioGroup.LayoutParams layout = new RadioGroup.LayoutParams(0, dp(56), 1);
-    layout.setMargins(dp(4), 0, dp(4), 0);
-    tabs.addView(tab, layout);
-    return tab;
   }
 
-  private void showTab(boolean navigation) {
-    int page = navigation ? 1 : 0;
+  private final java.util.List<Runnable> themed = new java.util.ArrayList<>();
+  private final java.util.List<Runnable> detailThemed = new java.util.ArrayList<>();
+  private boolean shownLight;
+
+  /** Recolours the native surfaces in place; React views follow the rideTheme event. */
+  void applyTheme() {
+    boolean light = RideTheme.light(this);
+    if (light == shownLight) {
+      if (rideSettings != null) rideSettings.applyTheme(this);
+      return;
+    }
+    shownLight = light;
+    BACK = RideTheme.back(this);
+    PANEL = RideTheme.panel(this);
+    MINT = RideTheme.accent(this);
+    INK = RideTheme.ink(this);
+    MUTED = RideTheme.muted(this);
+    LINE = RideTheme.line(this);
+    getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(BACK));
+    styleSystemBars();
+    RideReact.of(this).emit("rideTheme", light);
+    themed.forEach(Runnable::run);
+    detailThemed.forEach(Runnable::run);
+    ThemedSheet.retheme();
+  }
+
+  @SuppressWarnings("deprecation")
+  private void styleSystemBars() {
+    getWindow().setNavigationBarColor(BACK);
+    View decor = getWindow().getDecorView();
+    int flags = decor.getSystemUiVisibility() & ~View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+    decor.setSystemUiVisibility(shownLight ? flags | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR : flags);
+  }
+
+  @Override public void onConfigurationChanged(android.content.res.Configuration configuration) {
+    super.onConfigurationChanged(configuration);
+    if (getPackageName().endsWith(".rntest")) applyTheme();
+    else if (RideTheme.light(this) != shownLight) recreate();
+  }
+
+  private void showTab(int page) {
+    boolean navigation = page != 0;
     boolean changed = pages.getDisplayedChild() != page;
     pages.setDisplayedChild(page);
+    rideTools.setActive(page == 2);
+    navigationPage.setActive(page == 3);
     rideIcon.setIconColor(navigation ? MUTED : MINT);
-    rideDataIcon.setIconColor(navigation ? MINT : MUTED);
-    if (changed && navigation) {
+    rideDataIcon.setIconColor(page == 1 ? MINT : MUTED);
+    if (changed && page == 1) {
+      publishRideData();
       rideDataIcon.post(rideDataIcon::cue);
       animateNewRides();
       if (riding) liveStartIcon.post(liveStartIcon::cue);
@@ -1133,10 +1708,11 @@ public class MainActivity extends Activity {
   @Override protected void onSaveInstanceState(Bundle state) {
     super.onSaveInstanceState(state);
     state.putBoolean("ride_data_open", pages.getDisplayedChild() == 1);
+    state.putInt("selected_tab", pages.getDisplayedChild());
   }
 
   @Override public void onBackPressed() {
-    if (pages.getDisplayedChild() == 1) rideTab.setChecked(true);
+    if (pages.getDisplayedChild() != 0) rideTab.setChecked(true);
     else super.onBackPressed();
   }
 

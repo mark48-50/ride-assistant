@@ -9,6 +9,7 @@ import android.os.*;
 
 public final class SpeedService extends Service implements LocationListener {
     private static boolean sessionRunning;
+    static final GpsMode.Meter GPS_METER = new GpsMode.Meter();
 
     static boolean hasRunningSession() { return sessionRunning; }
     private final SpeedPolicy policy = new SpeedPolicy();
@@ -23,6 +24,7 @@ public final class SpeedService extends Service implements LocationListener {
     private final Handler main = new Handler(Looper.getMainLooper());
     private long lastFix, lastAttempt, observedMs, movingSince;
     private long rideStartClock;
+    private long timerPausedAt, timerPausedTotal;
     private long armedAt;
     private double sum, previousSpeed, top;
     private double distanceKm, fuelUsed;
@@ -54,9 +56,11 @@ public final class SpeedService extends Service implements LocationListener {
         sessionRunning = true;
         stats = getSharedPreferences("ride_speed", MODE_PRIVATE);
         armedAt = SystemClock.elapsedRealtime();
+        GPS_METER.reset();
         stats.edit().putLong("ride_started", armedAt)
                 .remove("ride_moving_since")
                 .remove("ride_moving_wall")
+                .remove(RideHistory.PAUSED_AT).remove(RideHistory.PAUSED_TOTAL)
                 .remove("dial_expanded").remove(DialRange.KEY).remove(RideAudio.RESUME_UNTIL)
                 .remove("buds_switch_at").remove("buds_next_mode")
                 .remove("live_fix").remove("live_speed").remove("live_top")
@@ -75,7 +79,7 @@ public final class SpeedService extends Service implements LocationListener {
         startForeground(RideNotification.ID, rideNotification.build(null));
         main.post(refreshNotification);
         try {
-            gps.requestLocationUpdates(LocationManager.GPS_PROVIDER, 500, 0, this,
+            gps.requestLocationUpdates(LocationManager.GPS_PROVIDER, GpsMode.interval(GpsMode.selected(stats)), 0, this,
                     Looper.getMainLooper());
         } catch (SecurityException | IllegalArgumentException error) {
             stats.edit().putString("status", "GPS unavailable").apply();
@@ -86,8 +90,10 @@ public final class SpeedService extends Service implements LocationListener {
 
     @Override public void onLocationChanged(Location fix) {
         long now = fix.getElapsedRealtimeNanos() / 1000000L;
-        if (!fix.hasSpeed() || (fix.hasSpeedAccuracy() && fix.getSpeedAccuracyMetersPerSecond() > 2)
-                || now < armedAt || SystemClock.elapsedRealtime() - now > 3000 || now <= lastFix) return;
+        boolean usable = fix.hasSpeed() && (!fix.hasSpeedAccuracy() || fix.getSpeedAccuracyMetersPerSecond() <= 2)
+                && now >= armedAt && SystemClock.elapsedRealtime() - now <= 3000 && now > lastFix;
+        GPS_METER.add(fix, usable);
+        if (!usable) return;
         double speed = Math.round(fix.getSpeed() * 3600.0) / 1000.0;
         SharedPreferences.Editor update = stats.edit().putLong("live_fix", now)
                 .putFloat("live_speed", (float) speed);
@@ -109,6 +115,7 @@ public final class SpeedService extends Service implements LocationListener {
             double consumed = FuelEstimate.segmentLitres(previousSpeed, speed, interval,
                     FuelTracking.economy(stats), FuelTracking.fast(stats));
             fuelUsed += consumed;
+            MileageTest.record(stats, update, previousSpeed, speed, interval, segmentSpeedMillis / 3600000);
             FuelTracking.recordSegment(stats, update, segmentSpeedMillis / 3600000, consumed);
         }
         previousSpeed = speed;
@@ -129,6 +136,15 @@ public final class SpeedService extends Service implements LocationListener {
                     .putInt(DialRange.KEY, dialRange.update(speed, now, continuousDial));
         }
         SpeedPolicy.Band target = policy.update(speed, now);
+        if (timerPausedAt != 0 && speed > 2) {
+            timerPausedTotal += now - timerPausedAt;
+            timerPausedAt = 0;
+            update.remove(RideHistory.PAUSED_AT).putLong(RideHistory.PAUSED_TOTAL, timerPausedTotal);
+        } else if (timerPausedAt == 0 && movingSince != 0 && target == SpeedPolicy.Band.STOPPED
+                && policy.canApply(target)) {
+            timerPausedAt = now;
+            update.putLong(RideHistory.PAUSED_AT, timerPausedAt);
+        }
         SpeedPolicy.Band pending = policy.pendingBand(now);
         boolean autoBuds = !stats.getBoolean("buds_manual_override", false);
         boolean budsConnected = T200Controller.isConnected(this);
@@ -193,9 +209,10 @@ public final class SpeedService extends Service implements LocationListener {
             SharedPreferences.Editor saved = stats.edit().remove("ride_started").remove("buds_manual_override")
                     .remove("ride_moving_since").remove("ride_moving_wall").remove("live_fix").remove("live_speed")
                     .remove("buds_switch_at").remove("buds_next_mode")
-                    .remove(DialRange.KEY).remove(RideAudio.RESUME_UNTIL);
+                    .remove(DialRange.KEY).remove(RideAudio.RESUME_UNTIL)
+                    .remove(RideHistory.PAUSED_AT).remove(RideHistory.PAUSED_TOTAL);
             if (movingSince != 0) {
-                long duration = Math.max(0, SystemClock.elapsedRealtime() - movingSince);
+                long duration = RideHistory.duration(movingSince, timerPausedAt, timerPausedTotal, SystemClock.elapsedRealtime());
                 float average = observedMs > 0 ? (float) (sum / observedMs) : 0;
                 saved.putFloat("last_top", (float) top).putLong("last_duration", duration)
                         .putFloat("last_average", average).putFloat("last_distance", (float) distanceKm);

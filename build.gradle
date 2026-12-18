@@ -1,3 +1,15 @@
 plugins {
     id 'com.android.application' version '8.7.3' apply false
 }
+
+ext.compileSdkVersion = 35
+ext.minSdkVersion = 26
+ext.targetSdkVersion = 35
+
+subprojects {
+    configurations.configureEach {
+        resolutionStrategy.dependencySubstitution {
+            substitute module('com.facebook.react:react-native') using module('com.facebook.react:react-android:0.76.9')
+        }
+    }
+}

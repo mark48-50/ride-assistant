@@ -1,5 +1,7 @@
 # Android and Gradle build output
 .gradle/
+node_modules/
+.npm-cache/
 .gradle-*/
 .android-sdk*/
 .portable-jdk/

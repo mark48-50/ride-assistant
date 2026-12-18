@@ -64,6 +64,7 @@ final class RideNotification {
         long fix = stats.getLong("live_fix", -1);
         long started = stats.getLong("ride_moving_wall", 0);
         long now = SystemClock.elapsedRealtime();
+        boolean timerRunning = started > 0 && stats.getLong(RideHistory.PAUSED_AT, 0) == 0;
         boolean fresh = fix >= rideId && now - fix <= 3000;
         String number = fresh ? Integer.toString(Math.round(stats.getFloat("live_speed", 0))) : "—";
         String speed = number + " km/h";
@@ -88,8 +89,8 @@ final class RideNotification {
         RemoteViews expanded = new RemoteViews(context.getPackageName(), R.layout.ride_notification_expanded);
         expanded.setTextViewText(R.id.ride_expanded_speed, number);
         expanded.setTextViewText(R.id.ride_expanded_status, status);
-        long elapsed = started > 0 ? Math.max(0, System.currentTimeMillis() - started) : 0;
-        expanded.setChronometer(R.id.ride_expanded_time, now - elapsed, null, started > 0);
+        long elapsed = started > 0 ? RideHistory.duration(stats, stats.getLong("ride_moving_since", now), now) : 0;
+        expanded.setChronometer(R.id.ride_expanded_time, now - elapsed, null, timerRunning);
         expanded.setTextViewText(R.id.ride_expanded_distance, summary + (refill ? " · Refill soon" : ""));
         if (refill) expanded.setTextColor(R.id.ride_expanded_distance, 0xffff8079);
         expanded.setTextViewText(R.id.ride_expanded_stats, averages);
@@ -102,8 +103,8 @@ final class RideNotification {
                 .setOnlyAlertOnce(true).setOngoing(true).setContentIntent(open)
                 .setVisibility(Notification.VISIBILITY_PRIVATE)
                 .setContentTitle(heading).setContentText(summary)
-                .setShowWhen(started > 0);
-        if (started > 0) notice.setWhen(started).setUsesChronometer(true);
+                .setShowWhen(timerRunning);
+        if (timerRunning) notice.setWhen(System.currentTimeMillis() - elapsed).setUsesChronometer(true);
         if (Build.VERSION.SDK_INT >= 31) notice.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE);
         if (player != null && T200Controller.hasHeadphoneOutput(context)) {
             MediaMetadata metadata = player.getMetadata();

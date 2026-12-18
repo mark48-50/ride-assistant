@@ -1,14 +1,48 @@
 plugins { id 'com.android.application' }
 
+def reactAssets = layout.buildDirectory.dir('generated/ride-react/assets')
+def reactSource = layout.buildDirectory.file('generated/ride-react/source/index.android.js')
+def bundleRideReact = tasks.register('bundleRideReact', Exec) {
+    workingDir rootProject.projectDir
+    inputs.dir(rootProject.file('react-native-ui'))
+    inputs.files(rootProject.files('package-lock.json', 'metro.config.js', 'babel.config.js'))
+    outputs.file(reactSource)
+    doFirst { reactSource.get().asFile.parentFile.mkdirs() }
+    commandLine 'node', 'node_modules/react-native/cli.js', 'bundle',
+            '--platform', 'android', '--dev', 'false', '--entry-file', 'index.js',
+            '--max-workers', '1', '--bundle-output',
+            reactSource.get().asFile.absolutePath
+}
+
+def compileRideHermes = tasks.register('compileRideHermes', Exec) {
+    dependsOn(bundleRideReact)
+    inputs.file(reactSource)
+    def compiler = rootProject.file('node_modules/react-native/sdks/hermesc/win64-bin/hermesc.exe')
+    inputs.file(compiler)
+    outputs.file(reactAssets.map { it.file('index.android.bundle') })
+    doFirst { reactAssets.get().asFile.mkdirs() }
+    commandLine compiler.absolutePath, '-O', '-emit-binary', '-w',
+            '-out=' + reactAssets.get().file('index.android.bundle').asFile.absolutePath,
+            reactSource.get().asFile.absolutePath
+}
+
 android { namespace 'com.example.rideassistant'; compileSdk 35
+    sourceSets.main.assets.srcDir(reactAssets)
     defaultConfig {
-        applicationId 'com.example.rideassistant'; minSdk 26; targetSdk 35; versionCode 6; versionName '0.8.0'
-        manifestPlaceholders.rideMapsKey = providers.gradleProperty('RIDE_MAPS_API_KEY')
-            .orElse(providers.environmentVariable('RIDE_MAPS_API_KEY')).getOrElse('')
+        applicationId 'com.example.rideassistant'; minSdk 26; targetSdk 35; versionCode 8; versionName '0.8.2'
     }
 }
 
+def copyRideColors = tasks.register('copyRideColors', Copy) {
+    from(rootProject.file('react-native-ui/colors.json'))
+    into(reactAssets)
+}
+
+tasks.named('preBuild').configure { dependsOn(compileRideHermes, copyRideColors) }
+
 dependencies {
+    implementation project(':react-native-svg')
+    implementation 'com.facebook.react:react-android:0.76.9'
+    implementation 'com.facebook.react:hermes-android:0.76.9'
     implementation 'com.airbnb.android:lottie:6.7.1'
-    implementation 'com.google.android.gms:play-services-maps:19.2.0'
 }

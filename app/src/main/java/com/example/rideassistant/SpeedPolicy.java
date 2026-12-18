@@ -9,6 +9,7 @@ final class SpeedPolicy {
     }
     private Band settled, candidate;
     private long since;
+    private boolean stopReady;
     private static final long SWITCH_DELAY_MS = 5000;
 
     Band update(double kmh, long now) {
@@ -18,6 +19,7 @@ final class SpeedPolicy {
             candidate = next;
             since = now;
         }
+        stopReady = candidate == Band.STOPPED && now - since >= SWITCH_DELAY_MS;
         if (candidate != null && now - since >= (candidate == Band.SLOW ? 0 : SWITCH_DELAY_MS)) {
             settled = candidate;
         }
@@ -29,16 +31,17 @@ final class SpeedPolicy {
     }
 
     long switchAt(long now) {
-        if (candidate == null || candidate == settled || candidate == Band.SLOW) return 0;
+        if (candidate == null || candidate == Band.SLOW || candidate == settled && candidate != Band.STOPPED) return 0;
         long deadline = since + SWITCH_DELAY_MS;
         return deadline > now ? deadline : 0;
     }
 
     boolean canApply(Band band) {
-        return settled == band && (candidate == null ? band != Band.STOPPED : candidate == band);
+        return settled == band && (band == Band.STOPPED ? stopReady : candidate == null || candidate == band);
     }
 
     void resetCandidate() {
         candidate = null;
+        stopReady = false;
     }
 }

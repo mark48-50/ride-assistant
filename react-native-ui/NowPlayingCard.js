@@ -1,0 +1,107 @@
+import React, {useState} from 'react';
+import {Image, NativeModules, Pressable, Text, View} from 'react-native';
+import Svg, {Circle} from 'react-native-svg';
+import {themed, useColors} from './theme';
+
+const command = name => NativeModules.RideControls.action(`music:${name}`);
+
+function Control({label, glyph, enabled, onPress, outline = 0}) {
+  const c = useColors();
+  const MINT = c.mint;
+  const styles = use_styles();
+  const circumference = 2 * Math.PI * 23;
+  return <Pressable accessibilityRole="button" accessibilityLabel={label}
+    accessibilityState={{disabled: !enabled}} disabled={!enabled} onPress={onPress}
+    style={[styles.control, !enabled && styles.disabled]}>
+    {outline > 0 ? <Svg pointerEvents="none" width={54} height={54} style={styles.outline}>
+      <Circle cx={27} cy={27} r={23} stroke={c.coverLine} strokeWidth={3} fill="none" />
+      <Circle cx={27} cy={27} r={23} stroke={MINT} strokeWidth={3} fill="none"
+        strokeDasharray={`${circumference * outline},${circumference}`}
+        rotation={-90} origin="27,27" />
+    </Svg> : null}
+    <Text style={[styles.glyph, label === 'Play' || label === 'Pause' ? styles.primaryGlyph : null]}>{glyph}</Text>
+  </Pressable>;
+}
+
+export default function NowPlayingCard({music = {}, compact = false}) {
+  const styles = use_styles();
+  const [width, setWidth] = useState(1);
+  const [scrub, setScrub] = useState(null);
+  const progress = scrub == null ? (music.progress || 0) : scrub;
+  const seek = event => {
+    if (!music.seekable) return;
+    const ratio = Math.max(0, Math.min(1, event.nativeEvent.locationX / Math.max(1, width)));
+    setScrub(null);
+    NativeModules.RideControls.seekMusic(ratio);
+  };
+  return <View style={[styles.card, compact && {marginTop: 0}, !music.enabled && styles.disabled]}>
+    <View style={styles.track}>
+      {music.artwork ? <Image style={styles.cover} source={{uri: music.artwork}} />
+        : <View style={[styles.cover, styles.placeholder]}><Text style={styles.note}>♫</Text></View>}
+      <View style={styles.metadata}>
+        <Text style={styles.heading}>{music.enabled ? 'Now playing' : 'Connect earbuds for music controls'}</Text>
+        <Text numberOfLines={1} style={styles.title}>{music.title || 'Music'}</Text>
+        <Text numberOfLines={1} style={styles.artist}>{music.artist || ' '}</Text>
+      </View>
+      <Pressable accessibilityRole="button" accessibilityLabel="Choose music player"
+        disabled={!music.enabled} onPress={() => command('source')} style={styles.source}>
+        <Text numberOfLines={1} style={styles.sourceText}>{music.source || 'Choose player'}</Text>
+      </Pressable>
+    </View>
+    {music.accessNeeded ? <Pressable accessibilityRole="button" disabled={!music.enabled}
+      onPress={() => command('access')} style={styles.access}>
+      <Text style={styles.sourceText}>Enable music access</Text>
+    </Pressable> : null}
+    <View style={styles.transport}>
+      <Control label="Previous track" glyph="❮❮" enabled={music.enabled && music.previous}
+        onPress={() => command('previous')} />
+      <Control label={music.playing ? 'Pause' : 'Play'} glyph={music.playing ? 'Ⅱ' : '▶'}
+        enabled={music.enabled && music.playAvailable} onPress={() => command('play')}
+        outline={music.resumeFraction || 0} />
+      <Control label="Next track" glyph="❯❯" enabled={music.enabled && music.next}
+        onPress={() => command('next')} />
+    </View>
+    <View accessibilityRole="adjustable" accessibilityLabel="Song progress"
+      accessibilityValue={{min: 0, max: 1000, now: progress}}
+      onLayout={event => setWidth(event.nativeEvent.layout.width)}
+      onStartShouldSetResponder={() => !!music.seekable}
+      onMoveShouldSetResponder={() => !!music.seekable}
+      onResponderMove={event => setScrub(Math.round(1000 * Math.max(0, Math.min(1,
+        event.nativeEvent.locationX / Math.max(1, width)))))}
+      onResponderTerminate={() => setScrub(null)}
+      onResponderRelease={seek} style={styles.progressTouch}>
+      <View style={styles.progressTrack}><View style={[styles.progressFill,
+        {width: `${Math.max(0, Math.min(1000, progress)) / 10}%`}]} /></View>
+    </View>
+    <View style={styles.times}><Text style={styles.time}>{music.elapsed || '0:00'}</Text>
+      <Text style={styles.time}>{music.total || '0:00'}</Text></View>
+    {music.resumeText ? <Text accessibilityLiveRegion="polite" style={styles.countdown}>{music.resumeText}</Text> : null}
+  </View>;
+}
+
+const use_styles = themed(c => ({
+  card: {minHeight: 194, backgroundColor: c.panel, borderWidth: 1, borderColor: c.lineTool, borderRadius: 14, padding: 10, marginTop: 14},
+  disabled: {opacity: 0.4},
+  track: {flexDirection: 'row', alignItems: 'center', gap: 8},
+  cover: {width: 52, height: 52, borderRadius: 9},
+  placeholder: {backgroundColor: c.cover, justifyContent: 'center', alignItems: 'center'},
+  note: {fontSize: 26, color: c.mint},
+  metadata: {flex: 1},
+  heading: {color: c.mint, fontSize: 12, fontWeight: '700'},
+  title: {color: c.ink, fontSize: 16, fontWeight: '700'},
+  artist: {color: c.muted, fontSize: 12},
+  source: {maxWidth: 82, minHeight: 44, justifyContent: 'center'},
+  sourceText: {color: c.mint, fontSize: 12},
+  access: {minHeight: 48, alignItems: 'center', justifyContent: 'center'},
+  transport: {height: 60, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 22},
+  control: {width: 54, height: 54, borderRadius: 27, backgroundColor: c.cardRaised, borderWidth: 1, borderColor: c.lineMedia, alignItems: 'center', justifyContent: 'center'},
+  outline: {position: 'absolute', top: 0, left: 0},
+  glyph: {color: c.ink, fontSize: 17, fontWeight: '700'},
+  primaryGlyph: {color: c.mint, fontSize: 23},
+  progressTouch: {height: 24, justifyContent: 'center'},
+  progressTrack: {height: 4, borderRadius: 2, backgroundColor: c.mediaTrack, overflow: 'hidden'},
+  progressFill: {height: 4, backgroundColor: c.mint},
+  times: {flexDirection: 'row', justifyContent: 'space-between'},
+  time: {color: c.muted, fontSize: 11},
+  countdown: {color: c.mint, fontSize: 11, textAlign: 'center'},
+}));

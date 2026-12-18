@@ -61,11 +61,14 @@ final class RideSetup {
         mark(music, !musicAccess(), "Enable music access", "Music access enabled");
         mark(locationSetting, !locationEnabled(), "Turn on Location", "Location is on");
         mark(wifiSetting, !wifiEnabled(), "Turn on Wi-Fi", "Wi-Fi is on");
+        sheet.sync();
     }
 
     void close() {
         if (sheet != null) sheet.dismiss();
     }
+
+    boolean isShowing() { return sheet != null && sheet.isShowing(); }
 
     boolean locationEnabled() {
         LocationManager locations = activity.getSystemService(LocationManager.class);

@@ -24,6 +24,8 @@ final class FuelTracking {
     private static final String REFILL_AT = "fuel_refill_at";
     private static final String KM_SINCE_REFILL = "fuel_since_refill_km";
     private static final String LITRES_SINCE_REFILL = "fuel_since_refill_l";
+    static final String LEARN_MILEAGE = "fuel_learn_from_full_tanks";
+    private static final String FULL_TANK_BASELINE = "fuel_full_tank_baseline";
     static final String ECONOMY = "bike_economy_kmpl";
     static final String FAST = "bike_fast_kmpl";
     static float economy(SharedPreferences prefs) { return prefs.getFloat(ECONOMY, FuelEstimate.DEFAULT_ECONOMY); }
@@ -83,13 +85,33 @@ final class FuelTracking {
         double existing = prefs.getFloat(REMAINING, -1);
         if (existing < 0) existing = startingFuel;
         SharedPreferences.Editor refill = prefs.edit().putFloat(PRICE, (float) price)
-                .putFloat(REMINDER, (float) threshold).putFloat(LAST_REFILL_L, (float) added);
+                .putFloat(REMINDER, (float) threshold).putFloat(LAST_REFILL_L, (float) added)
+                .putBoolean(FULL_TANK_BASELINE, false);
         startTank(refill, System.currentTimeMillis(), 0, 0);
         double capacity = prefs.getFloat(CAPACITY, Float.MAX_VALUE);
         if (existing >= 0) {
             refill.putFloat(REMAINING, (float) Math.min(capacity, existing + added));
         }
         refill.apply();
+    }
+
+    /** Returns a learned mileage only when two full fills bracket enough recorded riding. */
+    static MileageLearning.Result logFullTank(SharedPreferences prefs, double added, double price,
+                                                double threshold) {
+        double capacity = prefs.getFloat(CAPACITY, -1);
+        if (!(capacity > 0) || !(added > 0)) return null;
+        MileageLearning.Result learned = prefs.getBoolean(LEARN_MILEAGE, false)
+                && prefs.getBoolean(FULL_TANK_BASELINE, false)
+                ? MileageLearning.fromFullTanks(economy(prefs), fast(prefs), trackedKm(prefs),
+                        trackedLitres(prefs), added) : null;
+        SharedPreferences.Editor refill = prefs.edit().putFloat(PRICE, (float) price)
+                .putFloat(REMINDER, (float) threshold).putFloat(LAST_REFILL_L, (float) added)
+                .putFloat(REMAINING, (float) capacity).putBoolean(FULL_TANK_BASELINE, true);
+        if (learned != null) refill.putFloat(ECONOMY, (float) learned.economyKmpl)
+                .putFloat(FAST, (float) learned.fastKmpl);
+        startTank(refill, System.currentTimeMillis(), 0, 0);
+        refill.apply();
+        return learned;
     }
 
     private static void startTank(SharedPreferences.Editor update, long time, double km, double litres) {
@@ -127,6 +149,16 @@ final class FuelTracking {
         return prefs.contains(REFILL_AT);
     }
 
+    static boolean hasFullTankBaseline(SharedPreferences prefs) {
+        return prefs.getBoolean(FULL_TANK_BASELINE, false);
+    }
+
+    static void clearRideLedger(SharedPreferences.Editor edit) {
+        edit.putFloat(KM_SINCE_REFILL, 0).putFloat(LITRES_SINCE_REFILL, 0)
+                .putLong(REFILL_AT, System.currentTimeMillis())
+                .putBoolean(FULL_TANK_BASELINE, false);
+    }
+
     static void restoreLegacyRefill(SharedPreferences prefs) {
         if (prefs.contains(REFILL_AT) || prefs.contains("ride_started")) return;
         double current = prefs.getFloat(REMAINING, -1);
@@ -134,7 +166,7 @@ final class FuelTracking {
         double price = prefs.getFloat(PRICE, 0);
         if (current <= 0 || added <= 0 || price <= 0) return;
         try {
-            JSONArray rides = new JSONArray(prefs.getString(RideHistory.KEY, "[]"));
+            JSONArray rides = new JSONArray(RideStore.read(prefs));
             int first = rides.length();
             double booked = 0, km = 0, revised = 0;
             for (int i = first - 1; i >= 0; i--) {
@@ -159,8 +191,9 @@ final class FuelTracking {
             double afterRefill = current + booked;
             double capacity = prefs.getFloat(CAPACITY, Float.MAX_VALUE);
             if (start <= 0 || afterRefill < added - 0.02 || afterRefill > capacity + 0.02) return;
-            SharedPreferences.Editor update = prefs.edit().putString(RideHistory.KEY, rides.toString())
+            SharedPreferences.Editor update = prefs.edit()
                     .putFloat(REMAINING, (float) Math.max(0, Math.min(afterRefill, capacity) - revised));
+            RideStore.put(prefs, update, rides.toString());
             startTank(update, start, km, revised);
             update.apply();
         } catch (JSONException invalid) {

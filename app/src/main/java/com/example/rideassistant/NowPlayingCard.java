@@ -15,6 +15,7 @@ import android.graphics.Path;
 import android.graphics.PathMeasure;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.media.MediaDescription;
 import android.media.MediaMetadata;
@@ -24,10 +25,12 @@ import android.media.session.MediaSessionManager;
 import android.media.session.PlaybackState;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.provider.Settings;
+import android.util.Base64;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.KeyEvent;
@@ -68,6 +71,9 @@ final class NowPlayingCard extends LinearLayout {
     private final SeekBar progress;
     private final TextView elapsed, total;
     private long durationMs = -1;
+    private long resumeRemainingMs;
+    private android.graphics.drawable.Drawable encodedArtwork;
+    private String artworkData = "";
     private boolean scrubbing;
     private final Runnable progressTick = new Runnable() {
         @Override public void run() {
@@ -84,12 +90,16 @@ final class NowPlayingCard extends LinearLayout {
     private MediaSession.Token localToken;
 
     NowPlayingCard(Context context, Runnable browseLocalAudio) {
+        this(context, browseLocalAudio, false);
+    }
+
+    NowPlayingCard(Context context, Runnable browseLocalAudio, boolean compact) {
         super(context);
         this.browseLocalAudio = browseLocalAudio;
         manager = context.getSystemService(MediaSessionManager.class);
         access = MusicPlayer.access(context);
         setOrientation(VERTICAL);
-        setPadding(0, dp(7), 0, dp(6));
+        setPadding(dp(compact ? 8 : 0), dp(compact ? 3 : 7), dp(compact ? 4 : 0), dp(compact ? 3 : 6));
 
         LinearLayout track = new LinearLayout(context);
         track.setGravity(Gravity.CENTER_VERTICAL);
@@ -97,7 +107,8 @@ final class NowPlayingCard extends LinearLayout {
         FrameLayout cover = new FrameLayout(context);
         cover.setBackground(surface(0xff233c49, 10));
         cover.setClipToOutline(true);
-        track.addView(cover, new LayoutParams(dp(62), dp(62)));
+        int coverSize = dp(compact ? 42 : 62);
+        track.addView(cover, new LayoutParams(coverSize, coverSize));
         TextView note = label("♫", 25, MINT, false);
         note.setGravity(Gravity.CENTER);
         note.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
@@ -114,7 +125,7 @@ final class NowPlayingCard extends LinearLayout {
         track.addView(text, textLayout);
         heading = label("Now playing", 12, MINT, true);
         text.addView(heading);
-        title = label("Music", 17, TEXT, true);
+        title = label("Music", compact ? 14 : 17, TEXT, true);
         title.setSingleLine(true);
         title.setEllipsize(TextUtils.TruncateAt.END);
         artist = label("", 13, MUTED, false);
@@ -159,7 +170,7 @@ final class NowPlayingCard extends LinearLayout {
         progress.setProgressTintList(ColorStateList.valueOf(MINT));
         progress.setThumbTintList(ColorStateList.valueOf(MINT));
         progress.setProgressBackgroundTintList(ColorStateList.valueOf(0xff354249));
-        LayoutParams progressLayout = new LayoutParams(MATCH_PARENT, dp(28));
+        LayoutParams progressLayout = new LayoutParams(MATCH_PARENT, dp(compact ? 18 : 28));
         progressLayout.leftMargin = dp(65);
         addView(progress, progressLayout);
         LinearLayout times = new LinearLayout(context);
@@ -229,6 +240,7 @@ final class NowPlayingCard extends LinearLayout {
 
     void setResumeCountdown(long remainingMs) {
         if (!isEnabled()) remainingMs = 0;
+        resumeRemainingMs = Math.max(0, remainingMs);
         long seconds = Math.max(0, remainingMs + 999) / 1000;
         resumeCountdown.setVisibility(seconds > 0 ? VISIBLE : GONE);
         if (seconds > 0) {
@@ -236,6 +248,61 @@ final class NowPlayingCard extends LinearLayout {
             if (!TextUtils.equals(resumeCountdown.getText(), value)) resumeCountdown.setText(value);
         }
         resumeOutline.update(Math.min(1, seconds * 1000f / RideAudio.RESUME_WINDOW_MS));
+    }
+
+    /** Read-only presentation data for the isolated React screen. Media ownership stays here. */
+    Bundle reactState() {
+        Bundle state = new Bundle();
+        state.putBoolean("enabled", isEnabled());
+        state.putBoolean("accessNeeded", allow.getVisibility() == VISIBLE);
+        state.putString("title", title.getText().toString());
+        state.putString("artist", artist.getText().toString());
+        state.putString("source", source.getText().toString());
+        state.putString("elapsed", elapsed.getText().toString());
+        state.putString("total", total.getText().toString());
+        state.putInt("progress", progress.getProgress());
+        state.putBoolean("seekable", progress.isEnabled());
+        state.putBoolean("playing", shouldPause(controller == null ? null : controller.getPlaybackState()));
+        state.putBoolean("previous", previous.isEnabled());
+        state.putBoolean("next", next.isEnabled());
+        state.putBoolean("playAvailable", playPause.isEnabled());
+        state.putDouble("resumeFraction", Math.min(1d, resumeRemainingMs / (double) RideAudio.RESUME_WINDOW_MS));
+        state.putString("resumeText", resumeCountdown.getVisibility() == VISIBLE
+                ? resumeCountdown.getText().toString() : "");
+        android.graphics.drawable.Drawable image = artwork.getDrawable();
+        if (image != encodedArtwork) {
+            encodedArtwork = image;
+            artworkData = "";
+            if (image instanceof BitmapDrawable) {
+                Bitmap bitmap = ((BitmapDrawable) image).getBitmap();
+                if (bitmap != null && !bitmap.isRecycled()) {
+                    Bitmap scaled = Bitmap.createScaledBitmap(bitmap, 96, 96, true);
+                    ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+                    scaled.compress(Bitmap.CompressFormat.JPEG, 75, bytes);
+                    if (scaled != bitmap) scaled.recycle();
+                    artworkData = "data:image/jpeg;base64," + Base64.encodeToString(bytes.toByteArray(), Base64.NO_WRAP);
+                }
+            }
+        }
+        state.putString("artwork", artworkData);
+        return state;
+    }
+
+    void reactAction(String command) {
+        switch (command) {
+            case "source": source.performClick(); break;
+            case "access": allow.performClick(); break;
+            case "previous": previous.performClick(); break;
+            case "play": playPause.performClick(); break;
+            case "next": next.performClick(); break;
+            default: break;
+        }
+    }
+
+    void reactSeek(double fraction) {
+        if (controlsReady() && controller != null && durationMs > 0 && canSeek()) {
+            controller.getTransportControls().seekTo((long) (durationMs * Math.max(0d, Math.min(1d, fraction))));
+        }
     }
 
     private final class ResumeOutline extends android.graphics.drawable.Drawable {

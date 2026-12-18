@@ -23,7 +23,13 @@ public final class SpeedPolicyTest {
         expect(policy.update(0, 16000), SpeedPolicy.Band.STOPPED);
         policy.update(10, 17000);
         if (policy.canApply(SpeedPolicy.Band.STOPPED)) throw new AssertionError("Pause while moving");
-        expect(policy.update(25, 18000), SpeedPolicy.Band.SLOW);
+        policy.update(0, 18000);
+        expect(policy.pendingBand(18000), SpeedPolicy.Band.STOPPED);
+        policy.update(0, 22999);
+        if (policy.canApply(SpeedPolicy.Band.STOPPED)) throw new AssertionError("Second stop paused early");
+        policy.update(0, 23000);
+        if (!policy.canApply(SpeedPolicy.Band.STOPPED)) throw new AssertionError("Second stop did not pause");
+        expect(policy.update(25, 24000), SpeedPolicy.Band.SLOW);
         System.out.println("Ride speed policy passed.");
     }
 }
