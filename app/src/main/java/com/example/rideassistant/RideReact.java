@@ -19,6 +19,9 @@ import java.io.IOException;
  * the ride, GPS, media and notification state and hands values to React as plain properties.
  */
 final class RideReact {
+    /** The React screens are the app's screens. */
+    static final boolean REACT_UI = true;
+
     private static RideReact current;
     private static ReactInstanceManager sharedRuntime;
     private static boolean startupMarkersAdded;

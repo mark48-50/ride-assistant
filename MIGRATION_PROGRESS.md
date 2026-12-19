@@ -55,3 +55,11 @@ Checked on `.rntest` with sample rides only: migration, reopen after force-stop,
 adding a ride through interrupted-ride recovery, a deliberately damaged copy, delete all.
 Not checked: adding a ride from a live GPS ride (shell mock GPS has no speed), Keystore write failure,
 mileage re-learning after a refill, ride statistics screen.
+
+## v0.9.0 release build (2026-12-19)
+
+React screens are now on in every build (`RideReact.REACT_UI`); timing logs stay `.rntest` only.
+Version 0.9.0 (code 9), release APK for arm64-v8a and armeabi-v7a, signed with the same debug key as
+the public v0.8.0 (SHA-256 starts 588698b5). Smoke-tested as `.reltest`: first-run setup, tutorial,
+five tabs, About. Not tested: update over v0.8.0, real ride. The phone's installed app is signed with a
+different key (952011d6), so this APK is not expected to install over it.

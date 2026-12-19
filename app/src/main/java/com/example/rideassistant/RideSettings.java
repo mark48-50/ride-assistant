@@ -27,7 +27,7 @@ final class RideSettings extends FrameLayout {
         super(activity);
         int ink = RideTheme.ink(activity), muted = RideTheme.muted(activity);
         setBackgroundColor(RideTheme.back(activity));
-        if (activity.getPackageName().endsWith(".rntest")) {
+        if (RideReact.REACT_UI) {
             Bundle props = new Bundle();
             props.putBoolean("light", RideTheme.light(activity));
             props.putInt("theme", RideTheme.selected(activity));

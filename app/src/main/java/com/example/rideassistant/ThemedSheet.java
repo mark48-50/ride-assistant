@@ -24,7 +24,7 @@ final class ThemedSheet {
     private final LinearLayout body;
     private final ScrollView scroll;
     private ValueAnimator alertPulse;
-    // In the .rntest build React draws the sheet; these views stay as its model and click targets.
+    // React draws the sheet; these views stay as its model and click targets.
     private static final android.util.SparseArray<ThemedSheet> OPEN = new android.util.SparseArray<>();
     private static int nextId;
     private final java.util.List<android.view.View> items = new java.util.ArrayList<>();
@@ -120,7 +120,7 @@ final class ThemedSheet {
 
     private boolean mountReact() {
         if (custom || !(context instanceof android.app.Activity)
-                || !context.getPackageName().endsWith(".rntest")) return false;
+                || !RideReact.REACT_UI) return false;
         react = RideReact.of((android.app.Activity) context).mount("RideSheet", props());
         if (react == null) return false;
         dialog.setContentView(react, new android.view.ViewGroup.LayoutParams(-1, -1));

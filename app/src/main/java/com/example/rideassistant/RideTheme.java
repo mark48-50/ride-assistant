@@ -25,7 +25,7 @@ final class RideTheme {
         activity.getSharedPreferences("ride_appearance", Context.MODE_PRIVATE).edit()
                 .putInt(KEY, mode).apply();
         applyNightMode(activity);
-        if (activity instanceof MainActivity && activity.getPackageName().endsWith(".rntest")) {
+        if (activity instanceof MainActivity && RideReact.REACT_UI) {
             ((MainActivity) activity).applyTheme();
         } else {
             activity.recreate();

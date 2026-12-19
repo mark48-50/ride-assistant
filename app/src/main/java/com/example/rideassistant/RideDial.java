@@ -21,7 +21,7 @@ final class RideDial extends FrameLayout {
         super(activity);
         this.range = range;
         this.adaptive = adaptive;
-        reactDial = activity.getPackageName().endsWith(".rntest")
+        reactDial = RideReact.REACT_UI
                 ? RideReact.of(activity).mount("RideInstrumentPanel", properties()) : null;
         nativeDial = reactDial == null ? new SpeedGauge(activity, range) : null;
         addView(reactDial != null ? reactDial : nativeDial, new LayoutParams(-1, -1));

@@ -130,7 +130,7 @@ final class NavigationPage extends LinearLayout {
         FrameLayout.LayoutParams guidance = new FrameLayout.LayoutParams(-1, -2, Gravity.TOP);
         guidance.setMargins(dp(8), dp(8), dp(8), 0);
         canvas.addView(panel, guidance);
-        if (activity.getPackageName().endsWith(".rntest")) {
+        if (RideReact.REACT_UI) {
             reactHeader = RideReact.of(activity).mount("RideNavigationHeader", new Bundle());
             if (reactHeader != null) {
                 panel.setVisibility(GONE);
@@ -156,7 +156,7 @@ final class NavigationPage extends LinearLayout {
         FrameLayout.LayoutParams placement = new FrameLayout.LayoutParams(dp(112), -2, Gravity.END | Gravity.BOTTOM);
         placement.setMargins(0, 0, dp(8), dp(20));
         canvas.addView(controls, placement);
-        if (activity.getPackageName().endsWith(".rntest")) {
+        if (RideReact.REACT_UI) {
             reactMapButtons = RideReact.of(activity).mount("RideNavigationMapButtons", new Bundle());
             if (reactMapButtons != null) {
                 controls.setVisibility(GONE);
@@ -175,7 +175,7 @@ final class NavigationPage extends LinearLayout {
         dashboard.addView(metrics, new LayoutParams(-1, dp(100)));
         music = new NowPlayingCard(activity, browseLocalAudio, true);
         music.setBackground(surface(0xff142527, 0xff355357));
-        if (activity.getPackageName().endsWith(".rntest")) {
+        if (RideReact.REACT_UI) {
             reactMusic = RideReact.of(activity).mount("RideNavigationMusic", new Bundle());
         }
         if (reactMusic != null) addDashboardRow(reactMusic, dp(236));
@@ -191,10 +191,10 @@ final class NavigationPage extends LinearLayout {
         themed.forEach(Runnable::run);
         Button end = button("End navigation", false, this::action);
         end.setBackground(surface(0xff512326, 0xffa85055));
-        if (!activity.getPackageName().endsWith(".rntest")) addDashboardRow(end, dp(48));
+        if (!RideReact.REACT_UI) addDashboardRow(end, dp(48));
         action = button("Start navigation", true, this::action);
         addView(action, new LayoutParams(-1, dp(50)));
-        if (activity.getPackageName().endsWith(".rntest")) {
+        if (RideReact.REACT_UI) {
             reactButton = RideReact.of(activity).mount("RideNavigationAction", new Bundle());
             if (reactButton != null) {
                 action.setVisibility(GONE);
@@ -432,7 +432,7 @@ final class NavigationPage extends LinearLayout {
                 update();
                 String[] labels = new String[matches.size()];
                 for (int i = 0; i < labels.length; i++) labels[i] = matches.get(i).label;
-                if (!activity.getPackageName().endsWith(".rntest")) {
+                if (!RideReact.REACT_UI) {
                     new android.app.AlertDialog.Builder(activity)
                             .setTitle(sharedLink == null ? "Choose destination" : "Confirm shared destination")
                             .setItems(labels, (dialog, index) -> setDestination(matches.get(index)))

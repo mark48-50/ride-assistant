@@ -1674,7 +1674,7 @@ public class MainActivity extends Activity {
 
   @Override public void onConfigurationChanged(android.content.res.Configuration configuration) {
     super.onConfigurationChanged(configuration);
-    if (getPackageName().endsWith(".rntest")) applyTheme();
+    if (RideReact.REACT_UI) applyTheme();
     else if (RideTheme.light(this) != shownLight) recreate();
   }
 

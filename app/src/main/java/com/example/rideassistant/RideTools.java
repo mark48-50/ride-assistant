@@ -67,7 +67,7 @@ final class RideTools extends FrameLayout {
         body.setOrientation(LinearLayout.VERTICAL);
         body.setPadding(dp(16), dp(18), dp(16), dp(24));
         nativeScroll.addView(body);
-        if (activity.getPackageName().endsWith(".rntest")) {
+        if (RideReact.REACT_UI) {
             setFocusableInTouchMode(true);
             TextView heading = title("Tools", 30);
             heading.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
