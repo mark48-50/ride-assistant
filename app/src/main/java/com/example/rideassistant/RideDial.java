@@ -123,6 +123,7 @@ final class RideDial extends FrameLayout {
         props.putInt("orange", range == DialRange.LOW ? 30 : range == DialRange.MID ? 55 : 75);
         props.putInt("danger", range == DialRange.LOW ? 45 : range == DialRange.MID ? 70 : 95);
         props.putDouble("speed", speed);
+        props.putDouble("fixTime", fix);
         props.putDouble("forecast", forecast);
         props.putDouble("braking", braking);
         props.putInt("sweepId", sweepId);

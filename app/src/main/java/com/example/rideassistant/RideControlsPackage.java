@@ -1,6 +1,7 @@
 package com.example.rideassistant;
 
 import com.facebook.react.ReactPackage;
+import com.facebook.react.ViewManagerOnDemandReactPackage;
 import com.facebook.react.bridge.NativeModule;
 import com.facebook.react.bridge.ReactApplicationContext;
 import com.facebook.react.bridge.ReactContextBaseJavaModule;
@@ -14,13 +15,21 @@ import com.facebook.react.uimanager.ViewManager;
 import java.util.Collections;
 import java.util.List;
 
-final class RideControlsPackage implements ReactPackage {
+final class RideControlsPackage implements ReactPackage, ViewManagerOnDemandReactPackage {
     @Override public List<NativeModule> createNativeModules(ReactApplicationContext context) {
         return Collections.singletonList(new RideControls(context));
     }
 
     @Override public List<ViewManager> createViewManagers(ReactApplicationContext context) {
-        return Collections.emptyList();
+        return Collections.singletonList(new RideSpeedGaugeManager());
+    }
+
+    @Override public java.util.Collection<String> getViewManagerNames(ReactApplicationContext context) {
+        return Collections.singletonList("RideSpeedGauge");
+    }
+
+    @Override public ViewManager createViewManager(ReactApplicationContext context, String name) {
+        return "RideSpeedGauge".equals(name) ? new RideSpeedGaugeManager() : null;
     }
 
     private static final class RideControls extends ReactContextBaseJavaModule {

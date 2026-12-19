@@ -4,7 +4,9 @@
 
 Explore the dashboard, ride data, and navigation layout in a browser. Preview values are simulated; GPS, music, and earbud controls require the Android app.
 
-Ride Assistant is a native Android dashboard for motorcycle riders. It brings GPS speed, trip history, petrol estimates, music controls, and supported Bluetooth earbud settings into one screen. The dark dashboard uses large speed digits, a real-time clock, and a slide control for starting and ending rides.
+Ride Assistant is an Android dashboard for motorcycle riders. Its screens use React Native, while GPS tracking, media, Bluetooth and notifications remain Android services. It brings GPS speed, trip history, petrol estimates, music controls, and supported Bluetooth earbud settings into one screen. The dashboard uses large speed digits, a real-time clock, and a slide control for starting and ending rides.
+
+**[Download the latest Android release](https://github.com/mark48-50/ride-assistant/releases/latest)** · [React Native branch](https://github.com/mark48-50/ride-assistant/tree/harish-react-native)
 
 ## Riding with fewer phone interactions
 
@@ -48,7 +50,7 @@ The app estimates fuel use for each GPS segment from distance, speed, and positi
 2. Allow precise location and switch on Android Location and Wi-Fi before starting a ride. If either switch is off, the app shows a themed prompt. The speedometer uses Android GPS speed.
 3. Grant Nearby devices if you want Bluetooth device names or compatible earbud controls.
 
-Ride history, GPS traces, and fuel settings are stored on the phone. Opening trip details can request map imagery from Google and send the two endpoints to Android’s geocoder to resolve street addresses. Coordinates are displayed when an address is unavailable. The app can also load artwork from URLs supplied by media players.
+Ride history, GPS traces, and fuel settings are stored on the phone. Saved ride history is encrypted with a key held by Android Keystore. Opening trip details can request OpenStreetMap tiles over the internet and use Android's geocoder to resolve street addresses. Coordinates are displayed when an address is unavailable. The app can also load artwork from URLs supplied by media players.
 
 ## Animated controls
 
@@ -58,7 +60,7 @@ Ride Assistant uses bundled UseAnimations icons for media, route, and dashboard 
 
 Open the repository in Android Studio with JDK 17 and Android SDK Platform 35, then run the `app` configuration. The minimum device version is Android 8.0 (API 26).
 
-Street maps use OpenStreetMap tiles when the phone has internet. Leaflet is bundled with the app, and saved route geometry is prepared when ride history loads. No Maps API key or Google billing is needed. The native GPS route appears offline. OpenStreetMap attribution remains visible on the map. The previously published v0.8.0 APK predates this change.
+Street maps use OpenStreetMap tiles when the phone has internet. Leaflet is bundled with the app, and saved route geometry is prepared when ride history loads. No Maps API key or Google billing is needed. The native GPS route appears offline. OpenStreetMap attribution remains visible on the map.
 
 From the repository root, build a debug APK with Gradle 8.9:
 

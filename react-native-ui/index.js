@@ -303,7 +303,7 @@ function RideInstrumentPanel(props) {
         </View>
       </Pressable>
     </View>
-    <View ref={node => { spotRefs.current.dial = node; }} collapsable={false} style={{height: 226}}><SpeedDial {...props} speed={demo?.speed ?? props.speed} /></View>
+    <View ref={node => { spotRefs.current.dial = node; }} collapsable={false} style={{height: 226}}><SpeedDial {...props} speed={demo?.speed ?? props.speed} demo={demo?.speed != null} /></View>
     <View style={{height: 104}}><RideReadouts {...props} /></View>
     <RideActions {...props} riding={demo?.riding ?? props.riding} spotRefs={spotRefs} />
     <View ref={node => { spotRefs.current.music = node; }} collapsable={false}><NowPlayingCard music={props.music} /></View>

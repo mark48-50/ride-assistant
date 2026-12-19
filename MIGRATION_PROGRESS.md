@@ -1,5 +1,15 @@
 # Ride Assistant React Native migration progress
 
+## v0.9.1 main-app update (2026-12-19)
+
+Built version 0.9.1 (code 10) with the embedded Android speed gauge. Signed with the existing key whose certificate SHA-256 starts `588698b5`, matching the installed 0.8.2 main app. Installed in place with `adb install -r`; no uninstall or data clear. Before update, the main app had 44 rides, 1.2514576 L remaining and a 9.0 L tank. After update, Ride Data displayed 44 rides totaling 825.67 km and the fuel card displayed about 1.3 / 9 L. The exact post-update preference value could not be read because the release build is not debuggable; the local pre-update backup is in ignored `app/build`. The first-run tutorial and optional bike questions appeared on the updated app; skipped without changing the fuel settings. The `.rntest` build had already shown gauge range morph and tutorial needle motion. No real GPS ride was performed. Release build passed with the unavailable offline lint dependency tasks excluded; `:app:test` found no Gradle unit test sources. APK scan found no Google Maps key, private key, signing key file, local preferences or ride history.
+
+## Native speed gauge in the React Native Ride screen (2026-12-19)
+
+Replaced the React Native SVG speed dial with a React Native view wrapper around the existing Android `SpeedGauge`. React Native still owns the Ride screen and controls; Android draws the gauge and runs the established `DialMotion`, range morph, LEDs and numeric animation. The bridge passes speed, GPS fix time, range and startup sweep together. The tutorial's one-time speed demo is supported without starting a ride. The package exposes the manager to React Native's lazy view-manager loader.
+
+Built and installed only `com.example.rideassistant.rntest` on the POCO. Verified on phone: cold launch renders the gauge; Adaptive off/on morphs 0–60 to 0–120 and back; the tutorial demo visibly moves the needle and digits through multiple speeds, then resets to zero on Skip. A recorded range transition had 2 janky frames of 208 (0.96%), 95th percentile 17 ms; the tutorial demo plus spotlight overlay had 5 of 478 (1.05%), 95th percentile 28 ms. These are short UI probes, not a real GPS ride or a full performance comparison against the former SVG view. Next: verify needle response and automatic 0–60/90/120 transitions during an actual ride, and check the native dial against light mode.
+
 Scope: change this checkout only. The Kotlin `harish-publish` folder is read only. Install and test only `com.example.rideassistant.rntest`; preserve the main app, its saved rides and fuel. No commit or push.
 
 Reference dirty tree inspected read only: `RideApp.kt`, `UiState.kt`, `RideData.kt`, `TripDetails.kt` plus the untracked `TripCounter.kt` and its Android test. These add comma-formatted distance totals, an all-rides total in Trip Details, and rolling changed digits without replaying from zero when a saved ride opens. Preserve these behaviors in the React Native port.
