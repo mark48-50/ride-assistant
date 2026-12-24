@@ -1,6 +1,7 @@
 import React from 'react';
 import {Image, Modal, NativeModules, Pressable, ScrollView, Text, useWindowDimensions, View} from 'react-native';
-import {themed} from './theme';
+import {themed, useColors} from './theme';
+import LottieIcon from './LottieIcon';
 
 const SECTIONS = [
   ['What it does', [
@@ -52,12 +53,14 @@ const SECTIONS = [
 
 export default function About({onClose}) {
   const styles = useStyles();
+  const c = useColors();
   const {height} = useWindowDimensions();
   const app = NativeModules.RideControls.getConstants();
   return <Modal visible statusBarTranslucent animationType="slide" onRequestClose={onClose}>
     <ScrollView style={[styles.page, {height}]} contentContainerStyle={styles.body}>
       <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={onClose} style={styles.back}>
-        <Text style={styles.backText}>‹ Settings</Text>
+        <LottieIcon name="BACK" size={21} color={c.accent} />
+        <Text style={styles.backText}>Settings</Text>
       </Pressable>
       <View style={styles.identity}>
         {app.icon && <Image source={{uri: app.icon}} style={styles.icon} />}
@@ -75,7 +78,8 @@ export default function About({onClose}) {
 const useStyles = themed(c => ({
   page: {flexGrow: 0, backgroundColor: c.bgSettings},
   body: {padding: 20, paddingBottom: 40, gap: 12},
-  back: {minHeight: 48, justifyContent: 'center', alignSelf: 'flex-start', paddingRight: 16},
+  back: {minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 4,
+    justifyContent: 'center', alignSelf: 'flex-start', paddingRight: 16},
   backText: {color: c.accent, fontSize: 16, fontWeight: '700'},
   identity: {alignItems: 'center', gap: 4, marginBottom: 8},
   icon: {width: 80, height: 80, borderRadius: 18},

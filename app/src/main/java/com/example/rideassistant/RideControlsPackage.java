@@ -21,15 +21,17 @@ final class RideControlsPackage implements ReactPackage, ViewManagerOnDemandReac
     }
 
     @Override public List<ViewManager> createViewManagers(ReactApplicationContext context) {
-        return Collections.singletonList(new RideSpeedGaugeManager());
+        return java.util.Arrays.asList(new RideSpeedGaugeManager(), new RideLottieIconManager());
     }
 
     @Override public java.util.Collection<String> getViewManagerNames(ReactApplicationContext context) {
-        return Collections.singletonList("RideSpeedGauge");
+        return java.util.Arrays.asList("RideSpeedGauge", "RideLottieIcon");
     }
 
     @Override public ViewManager createViewManager(ReactApplicationContext context, String name) {
-        return "RideSpeedGauge".equals(name) ? new RideSpeedGaugeManager() : null;
+        if ("RideSpeedGauge".equals(name)) return new RideSpeedGaugeManager();
+        if ("RideLottieIcon".equals(name)) return new RideLottieIconManager();
+        return null;
     }
 
     private static final class RideControls extends ReactContextBaseJavaModule {
@@ -39,6 +41,23 @@ final class RideControlsPackage implements ReactPackage, ViewManagerOnDemandReac
 
         @Override public String getName() {
             return "RideControls";
+        }
+
+        @ReactMethod public void getIconAnimationsEnabled(Promise promise) {
+            promise.resolve(AnimatedIcon.animationsEnabled(getReactApplicationContext()));
+        }
+
+        @ReactMethod public void setIconAnimationsEnabled(boolean enabled, Promise promise) {
+            android.app.Activity activity = getCurrentActivity();
+            if (activity == null) {
+                promise.reject("NO_ACTIVITY", "Ride Assistant is not open.");
+                return;
+            }
+            activity.runOnUiThread(() -> {
+                if (AnimatedIcon.setAnimationsEnabled(getReactApplicationContext(), enabled))
+                    promise.resolve(enabled);
+                else promise.reject("ICON_SETTING", "Could not save icon animation setting.");
+            });
         }
 
         @Override public java.util.Map<String, Object> getConstants() {
@@ -119,7 +138,7 @@ final class RideControlsPackage implements ReactPackage, ViewManagerOnDemandReac
         }
 
         private SharedPreferences fuelPrefs() {
-            return getReactApplicationContext().getSharedPreferences("ride_speed", android.content.Context.MODE_PRIVATE);
+            return SecurePrefs.ride(getReactApplicationContext());
         }
 
         @ReactMethod public void getFuelSettings(Promise promise) {

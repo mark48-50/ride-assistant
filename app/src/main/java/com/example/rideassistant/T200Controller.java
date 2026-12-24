@@ -54,7 +54,7 @@ final class T200Controller {
             }
             setMode(device, mode, stillRequested, message -> {
                 if (ACKNOWLEDGED.equals(message)) {
-                    context.getSharedPreferences("ride_speed", Context.MODE_PRIVATE)
+                    SecurePrefs.ride(context)
                             .edit().putInt("buds_mode", mode).apply();
                 }
                 result.done(message);
@@ -134,7 +134,9 @@ final class T200Controller {
     private static BluetoothDevice findT200(BluetoothProfile profile) {
         if (profile == null) return null;
         for (BluetoothDevice device : profile.getConnectedDevices()) {
-            if ("realme Buds T200".equalsIgnoreCase(device.getName())) return device;
+            try {
+                if ("realme Buds T200".equalsIgnoreCase(device.getName())) return device;
+            } catch (SecurityException denied) { return null; }
         }
         return null;
     }

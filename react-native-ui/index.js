@@ -8,24 +8,15 @@ import {NavigationHeader, NavigationAction, NavigationMapButtons} from './Naviga
 import NowPlayingCard from './NowPlayingCard';
 import Sheet from './Sheet';
 import EarbudsControls from './EarbudsControls';
+import LottieIcon from './LottieIcon';
 import Onboarding from './Onboarding';
 import {AccessibilityInfo, Animated, AppRegistry, Easing, NativeModules, Pressable, StyleSheet, Text, View} from 'react-native';
 import {themed, useColors} from './theme';
 
 
-// Small icons are drawn from views so no image or icon library is needed.
 function RouteIcon() {
   const c = useColors();
-  const INK = c.inkSoft;
-  const styles = use_styles();
-  const line = {position: 'absolute', bottom: 0, width: 2, height: 22, backgroundColor: INK, borderRadius: 1};
-  return (
-    <View style={styles.icon} importantForAccessibility="no-hide-descendants">
-      <View style={[line, {left: 6, transform: [{rotate: '20deg'}]}]} />
-      <View style={[line, {left: 16, transform: [{rotate: '-20deg'}]}]} />
-      {[1, 7, 13, 19].map(top => <View key={top} style={{position: 'absolute', left: 11, top, width: 2, height: 3, backgroundColor: INK}} />)}
-    </View>
-  );
+  return <LottieIcon name="GPS" size={18} color={c.inkSoft} />;
 }
 
 function FlagIcon() {
@@ -52,7 +43,7 @@ function Metric({value, label, prefix, icon, spoken}) {
     <View accessible accessibilityLabel={spoken} style={styles.metric}>
       <View style={styles.valueLine}>
         {icon}
-        <Text numberOfLines={1} adjustsFontSizeToFit style={styles.value}>
+        <Text numberOfLines={1} style={styles.value}>
           {prefix ? <Text style={styles.prefix}>{prefix}</Text> : null}
           {value}
         </Text>
@@ -70,12 +61,10 @@ function NavigationMetrics({remaining = '—', eta = '—', speed = '—', time 
       <View style={[styles.row, styles.route]}>
         <Metric icon={<RouteIcon />} value={remaining} label="remaining" spoken={`Remaining ${remaining}`} />
         <View style={styles.separator} />
-        <Metric icon={<FlagIcon />} prefix="ETA " value={eta} label={minutes ? `(${minutes})` : ''} spoken={arrivalSpoken} />
+        <Metric value={eta} label={minutes ? `ETA · ${minutes}` : 'ETA'} spoken={arrivalSpoken} />
       </View>
       <View style={styles.row}>
-        <Metric value={speed} label="Live" spoken={`Live speed ${speed}`} />
-        <View style={styles.separator} />
-        <Metric value={time} label="Time" spoken={`Time ${time}`} />
+        <Metric value={speed} label="Live speed" spoken={`Live speed ${speed}`} />
         <View style={styles.separator} />
         <Metric value={highest} label="Highest" spoken={`Highest speed ${highest}`} />
       </View>
@@ -157,42 +146,15 @@ const tripDigit = {
   text: {height: 30, width: 14, fontSize: 22, fontFamily: 'monospace', fontWeight: '700'},
 };
 
-// The clock glyph is built from views; the minute hand steps when the minute changes.
-function ClockGlyph({tick, reduceMotion, light}) {
-  const styles = use_styles();
-  const turn = useRef(new Animated.Value(0)).current;
-  const first = useRef(true);
-  useEffect(() => {
-    if (first.current) {
-      first.current = false;
-      return undefined;
-    }
-    if (reduceMotion) return undefined;
-    turn.setValue(-1);
-    const step = Animated.spring(turn, {toValue: 0, friction: 5, tension: 160, useNativeDriver: true});
-    step.start();
-    return () => step.stop();
-  }, [tick, reduceMotion, turn]);
-  const rotate = turn.interpolate({inputRange: [-1, 0], outputRange: ['-40deg', '0deg']});
-  return (
-    <View style={styles.clockGlyph} importantForAccessibility="no-hide-descendants">
-      <View style={[styles.clockFace, false]} />
-      <Animated.View style={[styles.clockHandBox, {transform: [{rotate}]}]}>
-        <View style={[styles.clockMinute, false]} />
-      </Animated.View>
-      <View style={[styles.clockHour, false]} />
-    </View>
-  );
-}
-
 function RideReadouts({clock = '', status = '', distance = '0.00', highest = '0.0 km/h', animate = false, light = false}) {
   const styles = use_styles();
+  const c = useColors();
   const reduceMotion = useReduceMotion();
   const rolling = animate && !reduceMotion;
   return (
     <View>
       <View style={styles.clockRow}>
-        <ClockGlyph tick={clock} reduceMotion={reduceMotion} light={light} />
+        <LottieIcon name="CLOCK" size={20} color={c.ink} />
         <Text accessibilityLabel={clock ? `Time ${clock}` : undefined} style={[styles.clockText, false]}>{clock}</Text>
         <Text accessibilityLiveRegion="polite" numberOfLines={2} style={[styles.rideStatus, !status && styles.hidden]}>
           {status || ' '}
@@ -245,14 +207,14 @@ const use_styles = themed(c => ({
   },
   row: {flexDirection: 'row', alignItems: 'center', flex: 1},
   route: {borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: c.lineCard},
-  metric: {alignItems: 'center', justifyContent: 'center', flex: 1, paddingHorizontal: 4},
-  valueLine: {flexDirection: 'row', alignItems: 'center', gap: 8},
-  icon: {width: 24, height: 24},
+  metric: {alignItems: 'center', justifyContent: 'center', flex: 1, paddingHorizontal: 2},
+  valueLine: {flexDirection: 'row', alignItems: 'center', gap: 3},
+  icon: {width: 18, height: 24},
   prefix: {color: c.mutedCool, fontSize: 13, fontWeight: '600'},
   separator: {width: StyleSheet.hairlineWidth, height: 26, backgroundColor: c.lineCard},
   value: {
     color: c.inkSoft,
-    fontSize: 17,
+    fontSize: 15,
     fontWeight: '700',
     fontVariant: ['tabular-nums'],
   },
@@ -306,7 +268,10 @@ function RideInstrumentPanel(props) {
     <View ref={node => { spotRefs.current.dial = node; }} collapsable={false} style={{height: 226}}><SpeedDial {...props} speed={demo?.speed ?? props.speed} demo={demo?.speed != null} /></View>
     <View style={{height: 104}}><RideReadouts {...props} /></View>
     <RideActions {...props} riding={demo?.riding ?? props.riding} spotRefs={spotRefs} />
-    <View ref={node => { spotRefs.current.music = node; }} collapsable={false}><NowPlayingCard music={props.music} /></View>
+    <View ref={node => { spotRefs.current.music = node; }} collapsable={false}
+      style={!props.music?.enabled && !demo?.music ? {display: 'none'} : null}>
+      <NowPlayingCard music={props.music} />
+    </View>
     <View ref={node => { spotRefs.current.earbuds = node; }} collapsable={false}><EarbudsControls buds={demo?.mode == null ? props.buds : {...props.buds, connected: true, mode: demo.mode, device: 'realme Buds T200'}} light={props.light} /></View>
   </View>;
 }

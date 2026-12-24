@@ -22,9 +22,9 @@ export default function Sheet({sheetId, title = '', items = [], alert = false, l
         {items.map((item, index) => item.button
           ? <Pressable key={index} accessibilityRole="button" disabled={!item.enabled}
               accessibilityState={{disabled: !item.enabled}} onPress={() => send(index)}
-              style={({pressed}) => [styles.button, {backgroundColor: item.primary ? accent : back,
-                borderColor: item.primary ? accent : line}, (pressed || !item.enabled) && styles.dim]}>
-              <Text style={[styles.label, {color: item.primary ? back : ink}]}>{item.text}</Text>
+              style={({pressed}) => [styles.button, {backgroundColor: item.danger ? c.stopButton : item.primary ? accent : back,
+                borderColor: item.danger ? c.stopButton : item.primary ? accent : line}, (pressed || !item.enabled) && styles.dim]}>
+              <Text style={[styles.label, {color: item.danger ? c.onStop : item.primary ? back : ink}]}>{item.text}</Text>
             </Pressable>
           : <Text key={index} style={[styles.message, {color: muted}]}>{item.text}</Text>)}
       </ScrollView>

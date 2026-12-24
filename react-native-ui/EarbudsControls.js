@@ -1,6 +1,7 @@
 import React, {useEffect, useRef} from 'react';
 import {AccessibilityInfo, Animated, NativeModules, Pressable, Text, View} from 'react-native';
 import {themed, useColors} from './theme';
+import LottieIcon from './LottieIcon';
 
 const modes = [{id: 8, label: 'ANC', command: 'anc'},
   {id: 1, label: 'Normal', command: 'normal'},
@@ -40,7 +41,7 @@ export default function EarbudsControls({buds = {}, light = false}) {
   const connected = !!buds.connected;
   return <View style={styles.block}>
     <View style={styles.heading}>
-      <Text style={[styles.icon, {color: connected ? MINT : MUTED}]}>◉</Text>
+      <LottieIcon name="EARBUDS" size={28} color={connected ? MINT : MUTED} />
       <View style={styles.labels}>
         <Text numberOfLines={2} style={[styles.device, false]}>{buds.device || 'No earbuds connected'}</Text>
         <Text style={[styles.volume, false]}>Media volume: {buds.volume || 0}%</Text>

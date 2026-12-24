@@ -36,7 +36,7 @@ final class RideAudio {
     }
 
     static void userControl(Context context) {
-        context.getSharedPreferences("ride_speed", Context.MODE_PRIVATE).edit()
+        SecurePrefs.ride(context).edit()
                 .putLong(MANUAL_CONTROL, SystemClock.elapsedRealtimeNanos()).apply();
     }
 

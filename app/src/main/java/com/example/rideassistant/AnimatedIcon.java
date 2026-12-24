@@ -2,13 +2,21 @@ package com.example.rideassistant;
 
 import android.animation.ValueAnimator;
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.os.SystemClock;
+import android.os.Handler;
+import android.os.Looper;
+import android.database.ContentObserver;
+import android.provider.Settings;
 import android.view.animation.PathInterpolator;
 import android.widget.ImageView;
+import java.util.Collections;
+import java.util.Set;
+import java.util.WeakHashMap;
 
 import com.airbnb.lottie.LottieAnimationView;
 import com.airbnb.lottie.LottieDrawable;
@@ -21,16 +29,26 @@ import com.airbnb.lottie.value.LottieValueCallback;
 final class AnimatedIcon extends LottieAnimationView {
     static final int MINT = 0xff31ead2, MUTED = 0xffadbdba, RED = 0xffff6768;
     private static final PathInterpolator EASE_OUT = new PathInterpolator(0.16f, 1, 0.3f, 1);
+    private static final String PREFS = "ride_speed";
+    private static final String ANIMATE_ICONS = "animate_icons";
+    private static final Set<AnimatedIcon> INSTANCES =
+            Collections.newSetFromMap(new WeakHashMap<>());
     private final IconConfig config;
     private final LottieValueCallback<android.graphics.ColorFilter> tint = new LottieValueCallback<>();
-    private boolean requested, loaded, busy, visible, stateful, active;
+    private boolean requested, loaded, busy, visible, stateful, active, continuous;
     private int color;
     private long lastCue = Long.MIN_VALUE / 2;
     private ValueAnimator transition;
+    private ValueAnimator statePulse;
+    private final ContentObserver animationSettings = new ContentObserver(new Handler(Looper.getMainLooper())) {
+        @Override public void onChange(boolean selfChange) { updateLoop(); }
+    };
 
     AnimatedIcon(Context context, IconConfig config, int color) {
         super(context);
+        INSTANCES.add(this);
         this.config = config;
+        continuous = config.id != null;
         setScaleType(ImageView.ScaleType.FIT_CENTER);
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         setImageResource(config.fallback);
@@ -46,6 +64,24 @@ final class AnimatedIcon extends LottieAnimationView {
             loaded = false;
             updateFallback();
         });
+    }
+
+    static boolean animationsEnabled(Context context) {
+        return context.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getBoolean(ANIMATE_ICONS, true);
+    }
+
+    static boolean setAnimationsEnabled(Context context, boolean enabled) {
+        SharedPreferences prefs = context.getApplicationContext()
+                .getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        if (!prefs.edit().putBoolean(ANIMATE_ICONS, enabled).commit()) return false;
+        for (AnimatedIcon icon : new java.util.ArrayList<>(INSTANCES)) {
+            if (icon == null) continue;
+            if (icon.transition != null) icon.transition.cancel();
+            icon.animate().cancel();
+            icon.updateLoop();
+        }
+        return true;
     }
 
     void setIconColor(int value) {
@@ -82,7 +118,7 @@ final class AnimatedIcon extends LottieAnimationView {
 
     void cue() {
         long now = SystemClock.uptimeMillis();
-        if (!motionAllowed() || stateful || busy || config.durationMs == 0
+        if (!motionAllowed() || stateful || busy || continuous || config.durationMs == 0
                 || now - lastCue < config.durationMs) return;
         lastCue = now;
         if (loaded) {
@@ -97,8 +133,11 @@ final class AnimatedIcon extends LottieAnimationView {
 
     void showState(boolean on, boolean animate) {
         boolean changed = !stateful || active != on;
+        if (isAnimating()) cancelAnimation();
+        setRepeatCount(0);
         stateful = true;
         active = on;
+        updateStatePulse();
         if (!changed) return;
         if (transition != null) transition.cancel();
         if (!loaded) {
@@ -123,21 +162,42 @@ final class AnimatedIcon extends LottieAnimationView {
         updateLoop();
     }
 
+    void setContinuous(boolean value) {
+        if (continuous == value) return;
+        continuous = value;
+        updateLoop();
+    }
+
     private void updateLoop() {
-        if (!loaded || !config.canLoop) return;
-        if (busy && motionAllowed()) {
+        if (!loaded) return;
+        if ((busy && config.canLoop || continuous && !stateful) && motionAllowed()) {
             setRepeatCount(LottieDrawable.INFINITE);
-            setSpeed(getComposition().getDuration() / config.durationMs);
+            setRepeatMode(com.airbnb.lottie.LottieDrawable.RESTART);
+            setSpeed(getComposition().getDuration() / Math.max(1050, config.durationMs * 4));
             if (!isAnimating()) playAnimation();
         } else {
             cancelAnimation();
             setRepeatCount(0);
             restoreFrame();
         }
+        updateStatePulse();
+    }
+
+    private void updateStatePulse() {
+        if (!stateful || !continuous || !motionAllowed()) {
+            if (statePulse != null) statePulse.cancel();
+            statePulse = null;
+            setScaleX(1f);
+            setScaleY(1f);
+            return;
+        }
+        // Stateful artwork already animates its own transition. A generic zoom pulse
+        // would obscure the switch/play state and does not describe the icon's action.
     }
 
     private boolean motionAllowed() {
-        return visible && isShown() && isAttachedToWindow() && ValueAnimator.areAnimatorsEnabled();
+        return animationsEnabled(getContext()) && visible && isShown()
+                && isAttachedToWindow() && ValueAnimator.areAnimatorsEnabled();
     }
 
     private void restoreFrame() {
@@ -171,6 +231,8 @@ final class AnimatedIcon extends LottieAnimationView {
         }
         if (!shown) {
             if (transition != null) transition.cancel();
+            if (statePulse != null) statePulse.cancel();
+            statePulse = null;
             animate().cancel();
             if (loaded) {
                 cancelAnimation();
@@ -178,5 +240,21 @@ final class AnimatedIcon extends LottieAnimationView {
             }
         }
         updateLoop();
+    }
+
+    @Override protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        getContext().getContentResolver().registerContentObserver(
+                Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE),
+                false, animationSettings);
+        updateLoop();
+    }
+
+    @Override protected void onDetachedFromWindow() {
+        getContext().getContentResolver().unregisterContentObserver(animationSettings);
+        if (statePulse != null) statePulse.cancel();
+        statePulse = null;
+        cancelAnimation();
+        super.onDetachedFromWindow();
     }
 }

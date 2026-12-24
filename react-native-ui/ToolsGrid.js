@@ -1,17 +1,18 @@
 import React, {useEffect, useState} from 'react';
 import {Modal, NativeModules, Pressable, ScrollView, Text, View} from 'react-native';
 import ToolCalculators from './ToolCalculators';
+import LottieIcon from './LottieIcon';
 import {themed, useColors} from './theme';
 
 const tools = [
-  {id: 'gps', icon: '◎', title: 'GPS diagnostics', description: 'Location and signal'},
-  {id: 'converter', icon: '⇄', title: 'Speed converter', description: 'Speed and pace'},
-  {id: 'planner', icon: '♧', title: 'Trip planner', description: 'Travel time and arrival'},
-  {id: 'performance', icon: '◴', title: 'Performance timer', description: 'Acceleration and distance'},
-  {id: 'statistics', icon: '▥', title: 'Ride statistics', description: 'Trends and records'},
-  {id: 'average', icon: '▤', title: 'Average speed check', description: 'Distance and elapsed time'},
-  {id: 'speedometer', icon: '◉', title: 'Speedometer check', description: 'Dashboard vs GPS'},
-  {id: 'gforce', icon: '⊙', title: 'G-force meter', description: 'Acceleration and braking'},
+  {id: 'gps', icon: 'GPS', title: 'GPS diagnostics', description: 'Location and signal'},
+  {id: 'converter', icon: 'CONVERTER', title: 'Speed converter', description: 'Speed and pace'},
+  {id: 'planner', icon: 'PLANNER', title: 'Trip planner', description: 'Travel time and arrival'},
+  {id: 'performance', icon: 'TIMER', title: 'Performance timer', description: 'Acceleration and distance'},
+  {id: 'statistics', icon: 'RIDE_DATA', title: 'Ride statistics', description: 'Trends and records'},
+  {id: 'average', icon: 'AVERAGE', title: 'Average speed check', description: 'Distance and elapsed time'},
+  {id: 'speedometer', icon: 'SPEEDOMETER', title: 'Speedometer check', description: 'Dashboard vs GPS'},
+  {id: 'gforce', icon: 'G_FORCE', title: 'G-force meter', description: 'Acceleration and braking'},
 ];
 
 const open = id => NativeModules.RideControls.action(`tools:${id}`);
@@ -60,7 +61,7 @@ export default function ToolsGrid({light = false, gpsState = 'Waiting for GPS',
       {tools.map(tool => <Pressable key={tool.id} accessibilityRole="button"
         accessibilityLabel={tool.title} accessibilityHint={tool.description}
         onPress={() => run(tool.id)} style={[styles.card, {backgroundColor: surface}]}>
-        <View style={styles.iconBox}><Text importantForAccessibility="no" style={styles.icon}>{tool.icon}</Text></View>
+        <View style={styles.iconBox}><LottieIcon name={tool.icon} size={28} /></View>
         <View>
           <Text style={[styles.name, {color: foreground}]}>{tool.title}</Text>
           <Text numberOfLines={2} style={[styles.description, {color: muted}]}>
@@ -71,7 +72,10 @@ export default function ToolsGrid({light = false, gpsState = 'Waiting for GPS',
     <Pressable accessibilityRole="button" accessibilityLabel={`GPS mode ${gpsMode}`}
       onPress={() => run('mode')} style={[styles.mode, {backgroundColor: surface}]}>
       <Text style={[styles.modeLabel, {color: foreground}]}>GPS mode</Text>
-      <Text style={styles.modeValue}>{gpsMode}  ›</Text>
+      <View style={{flexDirection: 'row', alignItems: 'center', gap: 6}}>
+        <Text style={styles.modeValue}>{gpsMode}</Text>
+        <LottieIcon name="BACK" size={19} style={{transform: [{rotate: '180deg'}]}} />
+      </View>
     </Pressable>
     <Modal transparent visible={dialog != null} animationType="fade" onRequestClose={() => setDialog(null)}>
       <View style={styles.backdrop}><View style={[styles.dialog, {backgroundColor: c.card}]}>
@@ -103,7 +107,7 @@ export default function ToolsGrid({light = false, gpsState = 'Waiting for GPS',
                 disabled={gpsModeLocked} onPress={() => {open(`mode:${index}`); setDialog(null);}}
                 style={[styles.option, {borderColor: c.lineTool}]}>
                 <Text style={[styles.optionText, {color: foreground}]}>{label}</Text>
-                {gpsModeIndex === index && <Text style={styles.modeValue}>✓</Text>}
+                {gpsModeIndex === index && <LottieIcon name="CHECK" size={21} />}
               </Pressable>)}
             {gpsModeLocked && <Text style={[styles.details, {color: muted}]}>End the ride to change GPS mode.</Text>}
           </View>}

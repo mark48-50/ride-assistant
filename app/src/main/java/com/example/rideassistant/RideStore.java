@@ -33,23 +33,51 @@ final class RideStore {
         String plain = prefs.getString(RideHistory.KEY, null);
         if (plain != null) {
             migrate(prefs, plain);
+            if (BuildConfig.SECURE_RELEASE && prefs.contains(RideHistory.KEY)) {
+                SecurityGate.violate();
+                throw new SecurityException("Secure ride storage unavailable");
+            }
             return plain;
         }
         String sealed = prefs.getString(ENCRYPTED, null);
         if (sealed == null) return "[]";
         String rides = open(sealed);
+        if (BuildConfig.SECURE_RELEASE && rides == null) {
+            SecurityGate.violate();
+            throw new SecurityException("Secure ride storage unavailable");
+        }
         return rides == null ? "[]" : rides;
+    }
+
+    static synchronized boolean secureReady(SharedPreferences prefs) {
+        if (!BuildConfig.SECURE_RELEASE) return true;
+        if (prefs.contains(RideHistory.KEY)) return false;
+        String sealed = prefs.getString(ENCRYPTED, null);
+        return sealed == null || open(sealed) != null;
+    }
+
+    static synchronized void forgetDecryptedCache() {
+        openedFrom = null;
+        opened = null;
     }
 
     /** Adds the new history to the caller's edit. */
     static synchronized void put(SharedPreferences prefs, SharedPreferences.Editor editor, String rides) {
         String old = prefs.getString(ENCRYPTED, null);
         if (old != null && !prefs.contains(RideHistory.KEY) && open(old) == null) {
+            if (BuildConfig.SECURE_RELEASE) {
+                SecurityGate.violate();
+                throw new SecurityException("Secure ride storage unavailable");
+            }
             editor.putString(UNREADABLE + System.currentTimeMillis(), old);
         }
         try {
             editor.putString(ENCRYPTED, seal(rides)).remove(RideHistory.KEY);
         } catch (GeneralSecurityException | java.io.IOException error) {
+            if (BuildConfig.SECURE_RELEASE) {
+                SecurityGate.violate();
+                throw new SecurityException("Secure ride storage unavailable");
+            }
             // Losing a ride is worse than storing it readable; the next start tries again.
             Log.e("RideAssistant", "Could not encrypt ride history", error);
             editor.putString(RideHistory.KEY, rides).remove(ENCRYPTED);

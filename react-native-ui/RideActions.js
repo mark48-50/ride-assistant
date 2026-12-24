@@ -1,7 +1,7 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {AccessibilityInfo, Animated, NativeModules, PanResponder, Pressable, Text, View} from 'react-native';
-import Svg, {Path} from 'react-native-svg';
 import FuelSheets from './FuelSheets';
+import LottieIcon from './LottieIcon';
 import {themed, useColors} from './theme';
 
 const THUMB = 52;
@@ -61,10 +61,8 @@ function RideSlider({riding}) {
       {backgroundColor: riding ? c.stopKnob : c.knob, transform: [{
         translateX: position.interpolate({inputRange: [0, 1], outputRange: [0, state.current.width]}),
       }]}]}>
-      <Svg width={20} height={20} viewBox="0 0 20 20">
-        <Path d={riding ? 'M12.5 4 L6.5 10 L12.5 16' : 'M7.5 4 L13.5 10 L7.5 16'}
-          stroke={c.onStop} strokeWidth={2.6} strokeLinecap="round" strokeLinejoin="round" fill="none" />
-      </Svg>
+      <LottieIcon name="BACK" size={22} color={c.onStop}
+        style={!riding && {transform: [{rotate: '180deg'}]}} />
     </Animated.View>
   </View>;
 }
@@ -84,7 +82,8 @@ export default function RideActions({riding = false, mileageActive = false, fuel
       <View style={styles.row}>
         <Pressable style={styles.tank} accessibilityRole="button" accessibilityLabel="Tank settings"
           onPress={() => setFuelSheet('settings')}>
-          <Text style={styles.tankText}>{fuel.tank || 'Fuel unknown'}</Text>
+          <View style={styles.tankHeading}><LottieIcon name="FUEL" size={27} color={tint} />
+            <Text style={styles.tankText}>{fuel.tank || 'Fuel unknown'}</Text></View>
           <Text style={[styles.remaining, {color: tint}]}>{fuel.remaining || 'Set tank capacity'}</Text>
         </Pressable>
         <Pressable accessibilityRole="button" onPress={() => setFuelSheet('refill')} style={styles.refill}>
@@ -113,6 +112,7 @@ const use_styles = themed(c => ({
   fuel: {padding: 12, gap: 8, borderRadius: 12, backgroundColor: c.panel, borderWidth: 1, borderColor: c.line},
   row: {flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between'},
   tank: {flex: 1, minHeight: 48, justifyContent: 'center'},
+  tankHeading: {flexDirection: 'row', alignItems: 'center', gap: 8},
   tankText: {color: c.inkBlue, fontSize: 23, fontWeight: '700', fontVariant: ['tabular-nums']},
   remaining: {fontSize: 14, fontWeight: '600'},
   refill: {minHeight: 48, paddingHorizontal: 12, justifyContent: 'center', borderWidth: 1, borderColor: c.mint, borderRadius: 8},

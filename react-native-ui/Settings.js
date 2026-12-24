@@ -1,7 +1,8 @@
-import React, {useState} from 'react';
+import React, {useEffect, useState} from 'react';
 import About from './About';
 import {NativeModules, Pressable, ScrollView, Text, View} from 'react-native';
 import {themed, useColors, useLight} from './theme';
+import LottieIcon from './LottieIcon';
 
 const action = value => NativeModules.RideControls.action(`settings:${value}`);
 
@@ -20,6 +21,22 @@ function Toggle({value, disabled, onValueChange, accessibilityLabel}) {
 export default function RideSettings({theme = 0}) {
   const light = useLight();
   const [about, setAbout] = useState(false);
+  const [animateIcons, setAnimateIcons] = useState(null);
+  const [iconSettingBusy, setIconSettingBusy] = useState(false);
+  useEffect(() => {
+    let active = true;
+    NativeModules.RideControls.getIconAnimationsEnabled().then(value => {
+      if (active) setAnimateIcons(value);
+    }, () => { if (active) setAnimateIcons(true); });
+    return () => { active = false; };
+  }, []);
+  const changeIconMotion = enabled => {
+    setIconSettingBusy(true);
+    NativeModules.RideControls.setIconAnimationsEnabled(enabled).then(value => {
+      setAnimateIcons(value);
+      setIconSettingBusy(false);
+    }, () => setIconSettingBusy(false));
+  };
   const c = useColors();
   const styles = use_styles();
   const ink = c.ink;
@@ -40,21 +57,27 @@ export default function RideSettings({theme = 0}) {
       <Toggle accessibilityLabel="Dark mode" value={!light} disabled={theme === 0}
         onValueChange={on => action(`theme:${on ? 1 : 2}`)} />
     </View>
+    <View style={[styles.row, {backgroundColor: c.card}]}>
+      <View style={styles.rowText}><Text style={[styles.label, {color: c.ink}]}>Animated icons</Text>
+        <Text style={[styles.description, {color: c.muted}]}>Keep icon motion on while the app is open</Text></View>
+      <Toggle accessibilityLabel="Animated icons" value={animateIcons === true}
+        disabled={animateIcons === null || iconSettingBusy} onValueChange={changeIconMotion} />
+    </View>
     <Pressable accessibilityRole="button" onPress={() => action('fuel')}
       style={[styles.row, {backgroundColor: panel}]}>
       <View><Text style={[styles.label, {color: ink}]}>Fuel and mileage</Text>
         <Text style={[styles.description, {color: muted}]}>Tank, current level and learning</Text></View>
-      <Text style={styles.chevron}>›</Text>
+      <LottieIcon name="BACK" size={22} style={{transform: [{rotate: '180deg'}]}} />
     </Pressable>
     <Pressable accessibilityRole="button" onPress={() => action('tutorial')}
       style={[styles.row, {backgroundColor: panel}]}>
       <Text style={[styles.label, {color: ink}]}>Show the welcome tutorial again</Text>
-      <Text style={styles.chevron}>›</Text>
+      <LottieIcon name="BACK" size={22} style={{transform: [{rotate: '180deg'}]}} />
     </Pressable>
     <Pressable accessibilityRole="button" onPress={() => setAbout(true)}
       style={[styles.row, {backgroundColor: c.card}]}>
       <Text style={[styles.label, {color: c.ink}]}>About</Text>
-      <Text style={styles.chevron}>›</Text>
+      <LottieIcon name="BACK" size={22} style={{transform: [{rotate: '180deg'}]}} />
     </Pressable>
     {about && <About onClose={() => setAbout(false)} />}
   </ScrollView>;

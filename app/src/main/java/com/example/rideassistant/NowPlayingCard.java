@@ -494,6 +494,7 @@ final class NowPlayingCard extends LinearLayout {
         artwork.setTag(null);
     }
 
+    @android.annotation.TargetApi(28)
     private void loadArtwork(Uri uri) {
         if (uri == null || Build.VERSION.SDK_INT < 28) return;
         Object request = new Object();
@@ -517,6 +518,7 @@ final class NowPlayingCard extends LinearLayout {
         });
     }
 
+    @android.annotation.TargetApi(28)
     private ImageDecoder.Source artworkSource(Uri uri) throws IOException {
         String scheme = uri.getScheme();
         if ("content".equals(scheme) || "android.resource".equals(scheme)) {

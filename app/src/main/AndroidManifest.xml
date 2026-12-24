@@ -35,7 +35,7 @@
         <package android:name="deezer.android.app" />
         <package android:name="com.aspiro.tidal" />
     </queries>
-    <application android:theme="@style/AppTheme" android:label="Ride Assistant"
+    <application android:name=".RideApplication" android:theme="@style/AppTheme" android:label="Ride Assistant"
         android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher"
         android:allowBackup="false">
         <activity android:name=".MainActivity" android:exported="true" android:configChanges="uiMode" android:launchMode="singleTop">

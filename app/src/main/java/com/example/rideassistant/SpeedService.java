@@ -40,6 +40,7 @@ public final class SpeedService extends Service implements LocationListener {
     };
 
     @Override public int onStartCommand(Intent intent, int flags, int id) {
+        if (!SecurityGate.allowed(this)) { stopSelf(id); return START_NOT_STICKY; }
         String action = intent == null ? null : intent.getAction();
         if (action != null) {
             if (!started) {
@@ -54,7 +55,7 @@ public final class SpeedService extends Service implements LocationListener {
         if (started) return START_NOT_STICKY;
         started = true;
         sessionRunning = true;
-        stats = getSharedPreferences("ride_speed", MODE_PRIVATE);
+        stats = SecurePrefs.ride(this);
         armedAt = SystemClock.elapsedRealtime();
         GPS_METER.reset();
         stats.edit().putLong("ride_started", armedAt)
@@ -201,6 +202,8 @@ public final class SpeedService extends Service implements LocationListener {
 
     @Override public void onDestroy() {
         destroyed = true;
+        // Ending a ride from any screen must also end its active navigation.
+        if (NavigationService.active != null) stopService(new Intent(this, NavigationService.class));
         main.removeCallbacks(refreshNotification);
         if (rideNotification != null) stopForeground(STOP_FOREGROUND_REMOVE);
         if (rideAudio != null) rideAudio.close();

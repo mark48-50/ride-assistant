@@ -1,6 +1,7 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {AccessibilityInfo, Animated, Easing, FlatList, I18nManager, Modal, NativeModules, Pressable, Text, View} from 'react-native';
 import {themed, useColors} from './theme';
+import LottieIcon from './LottieIcon';
 
 const action = name => NativeModules.RideControls.action(name);
 
@@ -27,7 +28,7 @@ export function RideData({rides = [], metrics = {}, historyError = false, light 
     ListHeaderComponent={<View style={styles.intro}>
       <View style={styles.row}><Text accessibilityRole="header" style={[styles.title, {flex: 1}, false]}>Ride Data</Text>
         <Pressable accessibilityRole="button" accessibilityLabel="Settings" onPress={() => action('data:settings')} style={styles.back}>
-          <Text style={styles.gear}>⚙</Text>
+          <LottieIcon name="SETTINGS_LOOP" size={27} />
         </Pressable></View>
       <View style={styles.summary}>
         <Text accessibilityRole="header" style={styles.heading}>{metrics.heading || 'Current ride'}</Text>
@@ -64,7 +65,7 @@ export function RideData({rides = [], metrics = {}, historyError = false, light 
         <Text style={styles.muted}>{item.date}</Text>
       </View>
       <Text style={styles.rideDistance}>{item.distance}</Text>
-      <Text importantForAccessibility="no" style={styles.arrow}>{I18nManager.isRTL ? '‹' : '›'}</Text>
+      <LottieIcon name="RIDE_DETAILS" size={25} />
     </Pressable>} />;
 }
 
@@ -92,7 +93,7 @@ export function RideDetailHeader({title, date, distance, duration, average, high
     <View style={styles.row}>
       <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => action('history:close')}
         android_ripple={ripple} style={styles.back}>
-        <Text style={styles.arrow}>{I18nManager.isRTL ? '→' : '←'}</Text>
+        <LottieIcon name="BACK" size={25} style={I18nManager.isRTL && {transform: [{rotate: '180deg'}]}} />
       </Pressable>
       <View style={styles.rowCopy}>
         <Text accessibilityRole="header" style={styles.title}>{title}</Text>
@@ -112,8 +113,10 @@ export function RideDetailFooter({start, end, fuel, mileage, cost}) {
   const styles = use_styles();
   return <View style={styles.detail}>
     <View style={styles.row}>
-      <Metric name="●  Start" value={start} accent={c.accent} />
-      <Metric name="◯  End" value={end} accent={c.danger} />
+      <View style={styles.markerMetric}><LottieIcon name="ROUTE_START" size={22} color={c.accent} />
+        <Metric name="Start" value={start} accent={c.accent} /></View>
+      <View style={styles.markerMetric}><LottieIcon name="ROUTE_END" size={22} color={c.danger} />
+        <Metric name="End" value={end} accent={c.danger} /></View>
     </View>
     <View style={styles.summary}>
       <View style={styles.row}>
@@ -135,6 +138,7 @@ const use_styles = themed(c => ({
   summary: {backgroundColor: c.card, borderColor: c.lineCard, borderWidth: 1, borderRadius: 14, padding: 12, gap: 10},
   row: {flexDirection: 'row', alignItems: 'center', gap: 10},
   metric: {flex: 1, gap: 2, minWidth: 0},
+  markerMetric: {flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6, minWidth: 0},
   value: {fontSize: 19, fontWeight: '700', color: c.inkSoft, fontVariant: ['tabular-nums']},
   ride: {minHeight: 68, padding: 12, flexDirection: 'row', alignItems: 'center', gap: 10,
     borderRadius: 12, backgroundColor: c.card, overflow: 'hidden'},

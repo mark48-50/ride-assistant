@@ -108,6 +108,7 @@ function Tutorial({refs, onDone, onDemo}) {
     const sequence = index === 0 ? [[800, {riding: true}], [2300, null]]
       : index === 1 ? [[350, {speed: 24}], [900, {speed: 42}], [1450, {speed: 56}],
         [2000, {speed: 30}], [2550, {speed: 0}], [3100, null]]
+      : index === 4 ? [[0, {music: true}]]
       : index === 5 ? [[800, {mode: 2}], [1700, {mode: 8}], [2600, {mode: 1}], [3100, null]] : [];
     sequence.forEach(([delay, state]) => timers.push(setTimeout(() => onDemo(state), delay)));
     const background = AppState.addEventListener('change', state => { if (state !== 'active') onDemo(null); });

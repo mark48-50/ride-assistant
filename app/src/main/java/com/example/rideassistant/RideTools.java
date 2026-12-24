@@ -78,17 +78,17 @@ final class RideTools extends FrameLayout {
             diagnostics = new TextView(activity);
             LinearLayout first = toolRow();
             diagnosticsTile = tool(first, "GPS diagnostics", "Waiting for GPS", IconConfig.GPS, this::showDiagnostics);
-            tool(first, "Speed converter", "Speed and pace", IconConfig.SPEEDOMETER, () -> calculator(false));
+            tool(first, "Speed converter", "Speed and pace", IconConfig.CONVERTER, () -> calculator(false));
             LinearLayout second = toolRow();
-            tool(second, "Trip planner", "Travel time and arrival", IconConfig.ROUTE_START, () -> calculator(true));
-            tool(second, "Performance timer", "Acceleration and distance", IconConfig.CLOCK,
+            tool(second, "Trip planner", "Travel time and arrival", IconConfig.PLANNER, () -> calculator(true));
+            tool(second, "Performance timer", "Acceleration and distance", IconConfig.TIMER,
                     () -> new PerformanceTool(activity, this::meter).show());
             LinearLayout third = toolRow();
             tool(third, "Ride statistics", "Trends and records", IconConfig.RIDE_DATA, this::statistics);
-            tool(third, "Average speed check", "Distance and elapsed time", IconConfig.CLOCK, this::averageCheck);
+            tool(third, "Average speed check", "Distance and elapsed time", IconConfig.AVERAGE, this::averageCheck);
             LinearLayout fourth = toolRow();
             tool(fourth, "Speedometer check", "Dashboard vs GPS", IconConfig.SPEEDOMETER, this::compareDash);
-            tool(fourth, "G-force meter", "Acceleration and braking", IconConfig.ROUTE_START, () -> new GForceTool(activity).show());
+            tool(fourth, "G-force meter", "Acceleration and braking", IconConfig.G_FORCE, () -> new GForceTool(activity).show());
             refresh();
             android.os.Bundle props = new android.os.Bundle();
             props.putBoolean("light", RideTheme.light(activity));

@@ -31,7 +31,10 @@ final class NavigationPage extends LinearLayout {
     private final WebView map;
     private final FrameLayout dashboardSlot;
     private final LinearLayout dashboard;
+    private final LinearLayout tripColumn;
     private final NowPlayingCard music;
+    private final android.view.View musicHost;
+    private final LinearLayout.LayoutParams tripWidth;
     private final SharedPreferences rideStats;
     private ValueAnimator dashboardAnimation;
     private NavigationRoute.Destination destination;
@@ -66,7 +69,7 @@ final class NavigationPage extends LinearLayout {
     NavigationPage(Activity activity, Runnable browseLocalAudio) {
         super(activity);
         this.activity = activity;
-        rideStats = activity.getSharedPreferences("ride_speed", Activity.MODE_PRIVATE);
+        rideStats = SecurePrefs.ride(activity);
         provider = activity.getSystemService(LocationManager.class);
         setOrientation(VERTICAL);
         setPadding(dp(8), dp(8), dp(8), dp(4));
@@ -171,19 +174,29 @@ final class NavigationPage extends LinearLayout {
         dashboard = new LinearLayout(activity);
         dashboard.setOrientation(VERTICAL);
         dashboardSlot.addView(dashboard, new FrameLayout.LayoutParams(-1, -2));
+        LinearLayout rail = new LinearLayout(activity);
+        rail.setOrientation(HORIZONTAL);
+        addDashboardRow(rail, dp(160));
+        tripColumn = new LinearLayout(activity);
+        tripColumn.setOrientation(VERTICAL);
+        tripWidth = new LinearLayout.LayoutParams(0, -1, 1);
+        tripWidth.rightMargin = dp(6);
+        rail.addView(tripColumn, tripWidth);
         metrics = new NavigationMetrics(activity);
-        dashboard.addView(metrics, new LayoutParams(-1, dp(100)));
+        tripColumn.addView(metrics, new LayoutParams(-1, 0, 1));
+        FrameLayout distanceRow = new FrameLayout(activity);
+        distanceRow.setBackground(surface(0xff142527, 0xff355357));
+        metrics.attachOdometer(distanceRow);
+        LayoutParams distanceSize = new LayoutParams(-1, dp(36));
+        distanceSize.topMargin = dp(4);
+        tripColumn.addView(distanceRow, distanceSize);
         music = new NowPlayingCard(activity, browseLocalAudio, true);
         music.setBackground(surface(0xff142527, 0xff355357));
         if (RideReact.REACT_UI) {
             reactMusic = RideReact.of(activity).mount("RideNavigationMusic", new Bundle());
         }
-        if (reactMusic != null) addDashboardRow(reactMusic, dp(236));
-        else addDashboardRow(music, -2);
-        FrameLayout distanceRow = new FrameLayout(activity);
-        distanceRow.setBackground(surface(0xff142527, 0xff355357));
-        metrics.attachOdometer(distanceRow);
-        addDashboardRow(distanceRow, dp(42));
+        musicHost = reactMusic != null ? reactMusic : music;
+        rail.addView(musicHost, new LinearLayout.LayoutParams(0, -1, 1));
         themed.add(() -> {
             distanceRow.setBackground(card());
             music.setBackground(card());
@@ -252,6 +265,8 @@ final class NavigationPage extends LinearLayout {
 
     void reactAction(String command) {
         if ("primary".equals(command)) { action(); return; }
+        if ("end-ride".equals(command)) { endNavigation(true); return; }
+        if ("end-navigation".equals(command)) { endNavigation(false); return; }
         if ("destination".equals(command)) { editDestination(); return; }
         if ("drop-pin".equals(command)) { beginPinSelection(); return; }
         if ("mute".equals(command)) { mute.performClick(); return; }
@@ -466,6 +481,11 @@ final class NavigationPage extends LinearLayout {
     private boolean permission() {
         return activity.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED;
     }
+    private boolean locationEnabled() {
+        if (android.os.Build.VERSION.SDK_INT >= 28) return provider.isLocationEnabled();
+        return provider.isProviderEnabled(LocationManager.GPS_PROVIDER)
+                || provider.isProviderEnabled(LocationManager.NETWORK_PROVIDER);
+    }
     private static boolean usable(Location fix) {
         return fix != null && LocationManager.GPS_PROVIDER.equals(fix.getProvider())
                 && recent(fix, 50, 20_000_000_000L);
@@ -504,7 +524,7 @@ final class NavigationPage extends LinearLayout {
         listening = false;
     }
     private void requestPreview() {
-        if (loading || selecting || destination == null || !permission() || !provider.isLocationEnabled()) return;
+        if (loading || selecting || destination == null || !permission() || !locationEnabled()) return;
         boolean estimated = !usable(position);
         if (estimated && (preview != null || !usableForPreview(approximate))) return;
         Location fix = estimated ? approximate : position;
@@ -534,13 +554,13 @@ final class NavigationPage extends LinearLayout {
     }
     private void action() {
         if (NavigationService.active != null) {
-            activity.stopService(new Intent(activity, NavigationService.class));
+            confirmEnd();
         } else if (retryLink != null) {
             accept(retryLink);
         } else if (!permission()) {
             activity.requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION,
                     Manifest.permission.ACCESS_COARSE_LOCATION}, LOCATION_PERMISSION);
-        } else if (destination != null && !provider.isLocationEnabled()) {
+        } else if (destination != null && !locationEnabled()) {
             activity.startActivity(new Intent(android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS));
         } else if (destination == null) {
             editDestination();
@@ -555,6 +575,25 @@ final class NavigationPage extends LinearLayout {
             } catch (RuntimeException error) {
                 notice = "Navigation could not start. Check location permission.";
             }
+        }
+        update();
+    }
+
+    private void confirmEnd() {
+        ThemedSheet sheet = new ThemedSheet(activity, "End Ride?");
+        sheet.message("What would you like to end? You can either end the entire ride or stop navigation while keeping your ride active.");
+        sheet.dangerButton("End Ride Also", () -> { sheet.dismiss(); endNavigation(true); });
+        sheet.button("Only End Navigation", true, () -> { sheet.dismiss(); endNavigation(false); });
+        sheet.button("Cancel", false, sheet::dismiss);
+        sheet.show();
+    }
+
+    private void endNavigation(boolean endRide) {
+        if (NavigationService.active != null) {
+            activity.stopService(new Intent(activity, NavigationService.class));
+        }
+        if (endRide && SpeedService.hasRunningSession()) {
+            activity.stopService(new Intent(activity, SpeedService.class));
         }
         update();
     }
@@ -578,7 +617,7 @@ final class NavigationPage extends LinearLayout {
                 : usableForPreview(approximate) ? approximate : null;
         NavigationRoute.Destination pin = route == null ? destination : route.destination;
         if (active == null) {
-            boolean locationOn = provider.isLocationEnabled();
+            boolean locationOn = locationEnabled();
             boolean waiting = pin != null && permission() && locationOn && !precise
                     && (preview != null || here == null);
             heading.setText(pin == null ? "Navigation" : pin.label);
@@ -616,7 +655,16 @@ final class NavigationPage extends LinearLayout {
         if (active != null) mute.setText(active.muted ? "Unmute voice" : "Mute voice");
         if (active != null) {
             metrics.updateDistance(String.format(Locale.getDefault(), "%.2f", rideStats.getFloat("live_distance", 0)));
-            music.setMusicEnabled(T200Controller.hasHeadphoneOutput(activity));
+            boolean earbudsConnected = T200Controller.hasHeadphoneOutput(activity);
+            if ((musicHost.getVisibility() == VISIBLE) != earbudsConnected) {
+                musicHost.setVisibility(earbudsConnected ? VISIBLE : GONE);
+                tripWidth.width = earbudsConnected ? 0 : LayoutParams.MATCH_PARENT;
+                tripWidth.weight = earbudsConnected ? 1 : 0;
+                tripWidth.rightMargin = earbudsConnected ? dp(6) : 0;
+                tripColumn.setLayoutParams(tripWidth);
+                metrics.requestLayout();
+            }
+            music.setMusicEnabled(earbudsConnected);
             music.refreshLocalSession();
             music.setResumeCountdown(rideStats.getLong(RideAudio.RESUME_UNTIL, 0) - SystemClock.elapsedRealtime());
         }

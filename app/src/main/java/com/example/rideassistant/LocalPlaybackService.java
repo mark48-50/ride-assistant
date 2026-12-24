@@ -64,6 +64,7 @@ public final class LocalPlaybackService extends Service {
     @Override public IBinder onBind(Intent intent) { return null; }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
+        if (!SecurityGate.allowed(this)) { stopSelf(startId); return START_NOT_STICKY; }
         String action = intent == null ? null : intent.getAction();
         if (LOAD.equals(action) && intent.getData() != null) {
             load(intent.getData());

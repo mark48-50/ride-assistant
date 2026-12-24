@@ -1,8 +1,17 @@
 # Ride Assistant React Native migration progress
 
+## v0.9.3 secure in-place update
+
+The separate secure test build passed full lint and launched on the phone. A deliberately wrong signing pin showed the blocking violation message; restoring the valid build preserved its sample fuel. The production-pinned build passed full lint, was signed with the existing certificate, and installed in place. Saved ride count, total recorded distance, and displayed petrol level matched before and after without publishing personal values. Four separate Ride Assistant demo packages were removed. Real-road GPS, media playback, and earbud switching were not tested during this stationary upgrade.
+
+## Navigation dashboard rail, v0.9.2 (2026-12-20)
+
+Selected layout: a taller, map-first Navigation view with the active guidance header in one row, route metrics and odometer on the left, and a compact music card on the right. The active dashboard now reserves 160 dp instead of a full-width 236 dp music row plus separate metrics and odometer rows. The Navigation tab has no earbuds-mode panel when earbuds are disconnected. The music card retains playback, seek, access and auto-resume countdown actions. Version code 11 was built and installed over the main package with the existing signing certificate; no uninstall or data clear. Saved rides and fuel were checked before and after without publishing personal values. On the isolated `.rntest` package, a shared coordinate imported, the route drew on the map, navigation started and the rail/map transition rendered. A stationary test does not verify real GPS turns, speed, earbud controls or playback. Full release lint was excluded because the lint dependency was unavailable in the local build environment. No commit or push was made.
+
+
 ## v0.9.1 main-app update (2026-12-19)
 
-Built version 0.9.1 (code 10) with the embedded Android speed gauge. Signed with the existing key whose certificate SHA-256 starts `588698b5`, matching the installed 0.8.2 main app. Installed in place with `adb install -r`; no uninstall or data clear. Before update, the main app had 44 rides, 1.2514576 L remaining and a 9.0 L tank. After update, Ride Data displayed 44 rides totaling 825.67 km and the fuel card displayed about 1.3 / 9 L. The exact post-update preference value could not be read because the release build is not debuggable; the local pre-update backup is in ignored `app/build`. The first-run tutorial and optional bike questions appeared on the updated app; skipped without changing the fuel settings. The `.rntest` build had already shown gauge range morph and tutorial needle motion. No real GPS ride was performed. Release build passed with the unavailable offline lint dependency tasks excluded; `:app:test` found no Gradle unit test sources. APK scan found no Google Maps key, private key, signing key file, local preferences or ride history.
+Built version 0.9.1 (code 10) with the embedded Android speed gauge. Signed with the existing key whose certificate SHA-256 starts `588698b5`, matching the installed 0.8.2 main app. Installed in place with `adb install -r`; no uninstall or data clear. Saved rides and the fuel card were checked before and after without publishing personal values. The exact post-update preference value could not be read because the release build is not debuggable; the local pre-update backup is in ignored `app/build`. The first-run tutorial and optional bike questions appeared on the updated app; skipped without changing the fuel settings. The `.rntest` build had already shown gauge range morph and tutorial needle motion. No real GPS ride was performed. Release build passed with the unavailable offline lint dependency tasks excluded; `:app:test` found no Gradle unit test sources. APK scan found no Google Maps key, private key, signing key file, local preferences or ride history.
 
 ## Native speed gauge in the React Native Ride screen (2026-12-19)
 
@@ -66,6 +75,15 @@ adding a ride through interrupted-ride recovery, a deliberately damaged copy, de
 Not checked: adding a ride from a live GPS ride (shell mock GPS has no speed), Keystore write failure,
 mileage re-learning after a refill, ride statistics screen.
 
+## Navigation end confirmation — Verified on `.rntest`
+
+The React Native Navigation End control now opens an app-themed, accessible three-choice dialog.
+Cancel keeps navigation and ride active. Only End Navigation stops guidance and keeps the ride
+active. End Ride Also stops both services. Ending a ride from the Ride slider also stops active
+navigation through `SpeedService.onDestroy()`. Verified all four paths on the phone with an isolated
+`.rntest` build and a temporary mock GPS fix; mock provider and shell permission were restored.
+No moving ride was simulated, so creation of a completed history record still needs a real ride.
+
 ## v0.9.0 release build (2026-12-19)
 
 React screens are now on in every build (`RideReact.REACT_UI`); timing logs stay `.rntest` only.
@@ -73,3 +91,80 @@ Version 0.9.0 (code 9), release APK for arm64-v8a and armeabi-v7a, signed with t
 the public v0.8.0 (SHA-256 starts 588698b5). Smoke-tested as `.reltest`: first-run setup, tutorial,
 five tabs, About. Not tested: update over v0.8.0, real ride. The phone's installed app is signed with a
 different key (952011d6), so this APK is not expected to install over it.
+
+## Continuous icons and disconnected music (2026-12-19) — Verified on `.rntest`
+
+Bundled stable Lottie loops and a reusable React Native `LottieIcon` bridge. Visible dashboard,
+navigation, tools, media, earbuds, settings and Ride Data icons loop while on screen; play and
+pause keep distinct artwork. Stateful native play/pause and Adaptive icons use a subtle
+continuous scale pulse without switching their indicated state. Motion stops when Android
+animations or reduced motion are disabled.
+The Ride home music card and active Navigation music panel now hide without headphone output.
+Navigation metrics take the full row when the panel is hidden.
+
+Built and installed only `com.example.rideassistant.rntest`. On the phone, with Bluetooth
+temporarily disabled, the home music card was absent. A sample active route with temporary
+mock GPS showed no navigation music panel and a full-width metrics card. Bluetooth and mock
+GPS were restored, and the test navigation services were stopped. Two phone screenshots
+470 ms apart had 19 changed pixels in the Navigation tab icon, confirming a running loop.
+`git diff --check` passed. No real earbuds or moving ride were available, so connected-device
+playback and GPS-dependent behavior remain unverified. Next: test with actual earbuds and a
+real ride, then decide whether to publish or install over the main app.
+
+The icon coverage audit found mismatched symbols in Tools and the tab bar. Added distinct
+looping Lottie artwork for speed conversion, trip planning, average speed, G-force, Tools,
+and Settings. The new assets rendered visibly on the POCO in `.rntest`. Added a live
+animation-scale observer so loops stop as soon as Android animations are disabled.
+Phone check on the converter icon: 7 pixels changed across two normal-motion frames and
+0 changed with animations disabled; Android animation scale was restored to `1.0`.
+The GPS mode selection check was also converted to Lottie and visually verified in its
+dialog. The final isolated APK was installed on `.rntest` only. Bluetooth remains on;
+the final animation scale is `1.0`. No main-app package or saved ride was changed.
+
+## Icon visibility follow-up (2026-12-21)
+
+The first loops were too subtle: frozen source artwork scaled just 6% and reversed,
+making the motion hard to see. Regenerated 36-frame seamless loops with clearer
+scale/opacity changes and per-icon movement. Converter arrows now slide in opposite
+directions within the art bounds. Removed reverse playback so one loop takes roughly
+1.1–1.3 seconds. Built and installed only `.rntest`. Phone screen recording and
+`app/build/icon-loop-review-filmstrip.png` show repeated arrow travel without clipping.
+Android animator duration scale was `1.0`; the main app and saved rides were untouched.
+
+## Semantic sourced icon motion (2026-12-21) — Verified on `.rntest`
+
+Replaced 22 custom/generic loop assets with animations derived from official Lucide
+Static v1.94.0 SVG artwork; bundled the upstream ISC license and source SVGs.
+The speedometer needle rotates on its axle, map creases fold, gear rotates,
+converter arrows oppose one another, stopwatch/clock hands rotate, chart bars
+rise and fall, trip route endpoints move, and the G-force reticle has a moving
+center dot. Play/pause, media skips, fuel, eye, Tools, and route markers also
+have distinct part-level motion. The original sourced UseAnimations toggle
+and play/pause state transitions remain; their generic whole-view pulse was
+removed. Reduced motion still pauses loops on the first frame.
+
+The semantic JSON generator is `scripts/generate-semantic-icons.mjs`; it reads
+SVG-to-Lottie bases in `app/build/lucide-static-lottie`. All 22 assets passed
+the strict loop lint. Built and installed only `.rntest` and visually reviewed
+the Tools screen recording in `app/build/semantic-tools-filmstrip.png`: clock
+hand, gauge needle, converter arrows and bar heights visibly differ between
+frames, while the rest of each icon stays anchored. The final map-fold
+refinement was rebuilt and installed on `.rntest`; the navigation/gear
+filmstrip is `app/build/semantic-nav-icons.png`. No main-app
+package or saved ride was changed. Actual moving-vehicle G-force readings and
+earbuds/music were not available for a functional test.
+
+## Animated icons setting (2026-12-21) — Verified on `.rntest`
+
+Settings now has an accessible Animated icons switch. The value is saved in
+`ride_speed/animate_icons`, defaults to on, and gates all native Lottie icon
+motion (continuous loops and interaction transitions). Android reduced-motion
+settings still take precedence. Turning it off immediately stops visible
+icons; turning it on resumes them. The same setting covers icons hosted in
+React Native and the remaining native views.
+
+Built and installed only `.rntest`. The switch rendered correctly on the
+POCO. After the Tools tab transition settled, a 50×50 converter-icon crop
+had one unique frame with motion off and 20 unique frames with motion on.
+The off value survived force-stop and relaunch. Restored the `.rntest`
+setting to on after testing. Main app and saved rides were untouched.

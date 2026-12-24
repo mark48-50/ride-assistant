@@ -104,6 +104,16 @@ final class ThemedSheet {
         return button;
     }
 
+    Button dangerButton(String title, Runnable click) {
+        Button button = button(title, false, click);
+        int danger = RideTheme.color(context, "stopButton");
+        button.setTag("danger");
+        button.setTextColor(RideTheme.color(context, "onStop"));
+        button.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33ffffff),
+                surface(danger, danger, 14), null));
+        return button;
+    }
+
     void show() {
         if (mountReact()) return;
         Window window = dialog.getWindow();
@@ -155,6 +165,7 @@ final class ThemedSheet {
             row.putString("text", ((TextView) item).getText().toString());
             row.putBoolean("button", item instanceof Button);
             row.putBoolean("primary", item instanceof Button && ((TextView) item).getCurrentTextColor() == BACK);
+            row.putBoolean("danger", "danger".equals(item.getTag()));
             row.putBoolean("enabled", item.isEnabled());
             rows.add(row);
         }

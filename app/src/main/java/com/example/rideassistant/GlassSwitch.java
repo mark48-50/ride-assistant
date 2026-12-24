@@ -9,6 +9,7 @@ import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.animation.LinearInterpolator;
 import android.widget.Button;
 
+@android.annotation.SuppressLint("AppCompatCustomView")
 final class GlassSwitch extends Button {
     private final GlassSurface glass = new GlassSurface();
     private final Typeface labelFont = Typeface.create("sans-serif-medium", Typeface.NORMAL);

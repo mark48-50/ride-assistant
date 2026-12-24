@@ -2,6 +2,8 @@ plugins { id 'com.android.application' }
 
 def reactAssets = layout.buildDirectory.dir('generated/ride-react/assets')
 def reactSource = layout.buildDirectory.file('generated/ride-react/source/index.android.js')
+def secureSource = layout.buildDirectory.dir('generated/secure-source')
+def secureValues = secureSource.map { it.file('com/example/rideassistant/SecureBuildValues.java') }
 def bundleRideReact = tasks.register('bundleRideReact', Exec) {
     workingDir rootProject.projectDir
     inputs.dir(rootProject.file('react-native-ui'))
@@ -26,14 +28,78 @@ def compileRideHermes = tasks.register('compileRideHermes', Exec) {
             reactSource.get().asFile.absolutePath
 }
 
+def generateSecureBuildValues = tasks.register('generateSecureBuildValues') {
+    dependsOn(compileRideHermes)
+    inputs.file(reactAssets.map { it.file('index.android.bundle') })
+    inputs.files(rootProject.file('app/src/main/assets/vector-basemap.js'),
+            rootProject.file('app/src/main/assets/leaflet.js'))
+    outputs.file(secureValues)
+    doLast {
+        def digest = { file -> java.security.MessageDigest.getInstance('SHA-256')
+                .digest(file.bytes).encodeHex().toString() }
+        def bundle = digest(reactAssets.get().file('index.android.bundle').asFile)
+        def map = digest(rootProject.file('app/src/main/assets/vector-basemap.js'))
+        def leaflet = digest(rootProject.file('app/src/main/assets/leaflet.js'))
+        def output = secureValues.get().asFile
+        output.parentFile.mkdirs()
+        output.text = """package com.example.rideassistant;
+/** Build-time digests. These are integrity checks, not secret keys. */
+final class SecureBuildValues {
+    static final String BUNDLE = \"${bundle}\";
+    static final String MAP = \"${map}\";
+    static final String LEAFLET = \"${leaflet}\";
+    private SecureBuildValues() {}
+}
+"""
+    }
+}
+
+def secureSigner = providers.gradleProperty('secureSignerSha256').orElse('').get().replace(':', '').toLowerCase()
+
 android { namespace 'com.example.rideassistant'; compileSdk 35
     sourceSets.main.assets.srcDir(reactAssets)
+    sourceSets.main.java.srcDir(secureSource)
+    buildFeatures { buildConfig true }
     defaultConfig {
-        applicationId 'com.example.rideassistant'; minSdk 26; targetSdk 35; versionCode 10; versionName '0.9.1'
+        applicationId 'com.example.rideassistant'; minSdk 26; targetSdk 35; versionCode 12; versionName '0.9.3'
+        buildConfigField 'boolean', 'SECURE_RELEASE', 'false'
+        buildConfigField 'String', 'SECURE_SIGNER_SHA256', '""'
     }
     buildTypes {
         // Phones only; the emulator libraries would double the download.
         release { ndk { abiFilters 'arm64-v8a', 'armeabi-v7a' } }
+        secureRelease {
+            initWith release
+            matchingFallbacks = ['release']
+            debuggable false
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-secure.pro'
+            buildConfigField 'boolean', 'SECURE_RELEASE', 'true'
+            buildConfigField 'String', 'SECURE_SIGNER_SHA256', '"' + secureSigner + '"'
+        }
+        secureTest {
+            initWith secureRelease
+            applicationIdSuffix '.securetest'
+            versionNameSuffix '-securetest'
+            matchingFallbacks = ['release']
+            signingConfig signingConfigs.debug
+        }
+    }
+}
+
+tasks.matching { it.name == 'preSecureReleaseBuild' }.configureEach {
+    doFirst {
+        if (!(secureSigner ==~ /[0-9a-f]{64}/)) {
+            throw new GradleException('Secure release needs -PsecureSignerSha256=<64 hex SHA-256 of the production signing certificate>.')
+        }
+    }
+}
+tasks.matching { it.name == 'preSecureTestBuild' }.configureEach {
+    doFirst {
+        if (!(secureSigner ==~ /[0-9a-f]{64}/)) {
+            throw new GradleException('Secure test needs -PsecureSignerSha256=<64 hex SHA-256 of its existing test signing certificate>.')
+        }
     }
 }
 
@@ -42,7 +108,9 @@ def copyRideColors = tasks.register('copyRideColors', Copy) {
     into(reactAssets)
 }
 
-tasks.named('preBuild').configure { dependsOn(compileRideHermes, copyRideColors) }
+generateSecureBuildValues.configure { dependsOn(copyRideColors) }
+
+tasks.named('preBuild').configure { dependsOn(generateSecureBuildValues, copyRideColors) }
 
 dependencies {
     implementation project(':react-native-svg')

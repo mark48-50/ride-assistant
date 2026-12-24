@@ -1,5 +1,5 @@
-import React, {useState} from 'react';
-import {Modal, NativeModules, Pressable, Text, TextInput, View} from 'react-native';
+import React, {useEffect, useState} from 'react';
+import {AccessibilityInfo, Modal, NativeModules, Pressable, Text, TextInput, View} from 'react-native';
 import {themed, useColors} from './theme';
 
 const action = name => NativeModules.RideControls.action(`navigation:${name}`);
@@ -42,9 +42,11 @@ export function NavigationHeader({heading = 'Navigation', instruction = '', chan
   const ink = c.ink;
   const muted = c.muted;
   const surface = c.card;
-  return <View style={[styles.header, {backgroundColor: surface}]}>
-    <Text accessibilityRole="header" numberOfLines={2} style={[styles.title, {color: ink}]}>{heading}</Text>
-    <Text numberOfLines={2} style={[styles.instruction, {color: muted}]}>{instruction}</Text>
+  return <View style={[styles.header, !showChange && styles.activeHeader, {backgroundColor: surface}]}>
+    <Text accessibilityRole="header" numberOfLines={showChange ? 2 : 1}
+      style={[styles.title, !showChange && styles.activeTitle, {color: ink}]}>{heading}</Text>
+    <Text numberOfLines={showChange ? 2 : 1}
+      style={[styles.instruction, !showChange && styles.activeInstruction, {color: muted}]}>{instruction}</Text>
     {showChange && <Pressable accessibilityRole="button" onPress={() => setEditing(true)}
       style={styles.change}><Text style={[styles.changeText, {color: ink}]}>{change}</Text></Pressable>}
     <DestinationSheet visible={editing} onClose={() => setEditing(false)} light={light} />
@@ -67,16 +69,52 @@ export function NavigationAction({label = 'Set destination', enabled = true, act
   const c = useColors();
   const styles = use_styles();
   const [editing, setEditing] = useState(false);
+  const [confirmEnd, setConfirmEnd] = useState(false);
+  const [reduceMotion, setReduceMotion] = useState(false);
+  useEffect(() => {
+    AccessibilityInfo.isReduceMotionEnabled().then(setReduceMotion);
+    const subscription = AccessibilityInfo.addEventListener('reduceMotionChanged', setReduceMotion);
+    return () => subscription.remove();
+  }, []);
+  useEffect(() => {
+    if (!active) setConfirmEnd(false);
+  }, [active]);
+  const chooseEnd = command => {
+    setConfirmEnd(false);
+    action(command);
+  };
   return <View style={[styles.actionShell, {backgroundColor: c.bg}]}>
     <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{disabled: !enabled}}
       disabled={!enabled} onPress={() => {
-        if (label === 'Set destination') setEditing(true);
+        if (active) setConfirmEnd(true);
+        else if (label === 'Set destination') setEditing(true);
         else action('primary');
       }}
       style={[styles.primary, active && styles.end, !enabled && {opacity: 0.5}]}>
       <Text style={[styles.primaryText, active && {color: c.onStopSoft}]}>{label}</Text>
     </Pressable>
     <DestinationSheet visible={editing} onClose={() => setEditing(false)} light={light} />
+    <Modal transparent visible={confirmEnd} animationType={reduceMotion ? 'none' : 'fade'}
+      onRequestClose={() => setConfirmEnd(false)} statusBarTranslucent>
+      <View style={styles.endScrim}>
+        <View accessibilityViewIsModal style={styles.endSheet}>
+          <Text accessibilityRole="header" style={styles.endTitle}>End Ride?</Text>
+          <Text style={styles.endMessage}>What would you like to end? You can either end the entire ride or stop navigation while keeping your ride active.</Text>
+          <Pressable accessibilityRole="button" onPress={() => chooseEnd('end-ride')}
+            style={({pressed}) => [styles.endRideButton, pressed && styles.pressed]}>
+            <Text style={styles.endRideText}>End Ride Also</Text>
+          </Pressable>
+          <Pressable accessibilityRole="button" onPress={() => chooseEnd('end-navigation')}
+            style={({pressed}) => [styles.endNavigationButton, pressed && styles.pressed]}>
+            <Text style={styles.endNavigationText}>Only End Navigation</Text>
+          </Pressable>
+          <Pressable accessibilityRole="button" onPress={() => setConfirmEnd(false)}
+            style={({pressed}) => [styles.cancelButton, pressed && styles.pressed]}>
+            <Text style={styles.cancelText}>Cancel</Text>
+          </Pressable>
+        </View>
+      </View>
+    </Modal>
   </View>;
 }
 
@@ -95,6 +133,9 @@ export function NavigationMapButtons({navigating = false, muted = false, light =
 
 const use_styles = themed(c => ({
   header: {margin: 8, borderRadius: 14, padding: 12, gap: 5, borderWidth: 1, borderColor: c.lineCard},
+  activeHeader: {flexDirection: 'row', alignItems: 'center', minHeight: 58, gap: 10},
+  activeTitle: {fontSize: 19, flexShrink: 0},
+  activeInstruction: {flex: 1, borderLeftWidth: 1, borderLeftColor: c.lineCard, paddingLeft: 10},
   title: {fontSize: 21, fontWeight: '800'},
   instruction: {fontSize: 13, lineHeight: 18},
   change: {minHeight: 48, alignItems: 'center', justifyContent: 'center', borderWidth: 1,
@@ -109,6 +150,21 @@ const use_styles = themed(c => ({
     borderColor: c.lineCard, borderRadius: 12},
   scrim: {flex: 1, justifyContent: 'center', backgroundColor: c.scrimMid, padding: 18},
   sheet: {padding: 18, gap: 12, borderRadius: 18},
+  endScrim: {flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: c.scrimStrong,
+    paddingHorizontal: 20},
+  endSheet: {width: '100%', maxWidth: 420, padding: 20, borderRadius: 20, gap: 12,
+    backgroundColor: c.card, borderWidth: 1, borderColor: c.lineCard},
+  endTitle: {color: c.ink, fontSize: 23, fontWeight: '800'},
+  endMessage: {color: c.muted, fontSize: 15, lineHeight: 22, marginBottom: 8},
+  endRideButton: {minHeight: 52, borderRadius: 12, alignItems: 'center', justifyContent: 'center',
+    backgroundColor: c.stopButton},
+  endRideText: {color: c.onStop, fontSize: 16, fontWeight: '800'},
+  endNavigationButton: {minHeight: 52, borderRadius: 12, alignItems: 'center', justifyContent: 'center',
+    backgroundColor: c.route},
+  endNavigationText: {color: c.onAccent, fontSize: 16, fontWeight: '800'},
+  cancelButton: {minHeight: 48, borderRadius: 12, alignItems: 'center', justifyContent: 'center'},
+  cancelText: {color: c.muted, fontSize: 15, fontWeight: '700'},
+  pressed: {opacity: 0.76},
   input: {minHeight: 52, borderWidth: 1, borderRadius: 10, paddingHorizontal: 12, fontSize: 16},
   mapButtons: {flex: 1, justifyContent: 'flex-end', gap: 4},
   mapButton: {minHeight: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 12,

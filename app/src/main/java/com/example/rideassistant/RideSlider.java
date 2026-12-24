@@ -10,6 +10,7 @@ import android.view.ViewConfiguration;
 import android.view.animation.LinearInterpolator;
 import android.widget.Button;
 
+@android.annotation.SuppressLint("AppCompatCustomView")
 final class RideSlider extends Button {
     private static final float INSET = 31;
     private final GlassSurface glass = new GlassSurface();

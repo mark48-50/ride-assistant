@@ -32,6 +32,7 @@ public final class NavigationService extends Service implements LocationListener
 
     @Override public IBinder onBind(Intent intent) { return null; }
     @Override public int onStartCommand(Intent intent, int flags, int id) {
+        if (!SecurityGate.allowed(this)) { stopSelf(id); return START_NOT_STICKY; }
         if (intent != null && "end".equals(intent.getAction())) {
             stopSelf();
             return START_NOT_STICKY;

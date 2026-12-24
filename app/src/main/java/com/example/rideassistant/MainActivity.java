@@ -189,7 +189,7 @@ public class MainActivity extends Activity {
       return;
     }
     if (!T200Controller.isConnected(this)) return;
-    android.content.SharedPreferences prefs = getSharedPreferences("ride_speed", MODE_PRIVATE);
+    android.content.SharedPreferences prefs = SecurePrefs.ride(this);
     long ride = prefs.getLong("ride_started", -1);
     prefs.edit().putBoolean("buds_manual_override", true)
         .remove("buds_switch_at").remove("buds_next_mode").remove("status").apply();
@@ -210,7 +210,7 @@ public class MainActivity extends Activity {
   private void toggleAutomaticBuds() {
     if (!T200Controller.isConnected(this)) return;
     boolean enable = !autoButton.isSelected();
-    getSharedPreferences("ride_speed", MODE_PRIVATE).edit().putBoolean("buds_manual_override", !enable)
+    SecurePrefs.ride(this).edit().putBoolean("buds_manual_override", !enable)
         .remove("buds_switch_at").remove("buds_next_mode").remove("status").apply();
     showAutoState(enable);
     hideModePulse();
@@ -245,7 +245,7 @@ public class MainActivity extends Activity {
     @Override public void run() {
       long refreshStarted = android.os.SystemClock.elapsedRealtime();
       nowPlaying.refreshLocalSession();
-      android.content.SharedPreferences stats = getSharedPreferences("ride_speed", MODE_PRIVATE);
+      android.content.SharedPreferences stats = SecurePrefs.ride(MainActivity.this);
       long now = android.os.SystemClock.elapsedRealtime();
       long started = stats.getLong("ride_started", -1);
       riding = started >= 0 && started <= now;
@@ -350,7 +350,8 @@ public class MainActivity extends Activity {
         buds.putBoolean("permission", needsPermission);
         Bundle music = nowPlaying.reactState();
         gauge.setMedia(music, buds);
-        int panelHeight = 1030 + (music.getBoolean("accessNeeded") ? 48 : 0)
+        int panelHeight = 1030 - (earbudsPresent ? 0 : 208)
+            + (earbudsPresent && music.getBoolean("accessNeeded") ? 48 : 0)
             + (needsPermission ? 48 : 0) + (buds.getString("pulse", "").isEmpty() ? 0 : 20);
         ViewGroup.LayoutParams panelLayout = gauge.getLayoutParams();
         if (panelLayout.height != dp(panelHeight)) {
@@ -572,7 +573,7 @@ public class MainActivity extends Activity {
     state.putBoolean("light", RideTheme.light(this));
     try {
       org.json.JSONArray all = new org.json.JSONArray(RideStore.read(
-          getSharedPreferences("ride_speed", MODE_PRIVATE)));
+          SecurePrefs.ride(this)));
       state.putString("total", distanceReading(totalRecordedKm(all)));
       state.putInt("trips", all.length());
     } catch (org.json.JSONException invalid) {
@@ -610,7 +611,7 @@ public class MainActivity extends Activity {
       if (separator < 1) return;
       int number = Integer.parseInt(id.substring(0, separator));
       org.json.JSONArray rides = new org.json.JSONArray(RideStore.read(
-          getSharedPreferences("ride_speed", MODE_PRIVATE)));
+          SecurePrefs.ride(this)));
       org.json.JSONObject ride = rides.optJSONObject(number - 1);
       if (ride != null && id.equals(number + ":" + ride.optLong("start"))) {
         showTripDetails(ride, number, totalRecordedKm(rides));
@@ -974,7 +975,8 @@ public class MainActivity extends Activity {
 
   @Override protected void onStart() {
     super.onStart();
-    android.content.SharedPreferences prefs = getSharedPreferences("ride_speed", MODE_PRIVATE);
+    if (!SecurityGate.allowed(this)) return;
+    android.content.SharedPreferences prefs = SecurePrefs.ride(this);
     FuelTracking.restoreLegacyRefill(prefs);
     if (FuelTracking.needsRefill(prefs) &&
         (lowFuelWarning == null || !lowFuelWarning.isShowing())) {
@@ -993,12 +995,14 @@ public class MainActivity extends Activity {
 
   @Override protected void onResume() {
     super.onResume();
+    SecurityGate.attach(this);
+    if (!SecurityGate.allowed(this)) { SecurityGate.attach(this); return; }
     long resumeStarted = android.os.SystemClock.elapsedRealtime();
     RideReact.of(this).resume();
     if (rideTools != null) rideTools.setActive(pages.getDisplayedChild() == 2);
     if (navigationPage != null) navigationPage.setActive(pages.getDisplayedChild() == 3);
     requestHighRefreshRate(getWindow());
-    android.content.SharedPreferences prefs = getSharedPreferences("ride_speed", MODE_PRIVATE);
+    android.content.SharedPreferences prefs = SecurePrefs.ride(this);
     if (RideHistory.recoverInterruptedRide(prefs)) {
       FuelTracking.restoreLegacyRefill(prefs);
       showFinishedRide = true;
@@ -1021,7 +1025,7 @@ public class MainActivity extends Activity {
   }
 
   private void refillSaved() {
-    android.content.SharedPreferences prefs = getSharedPreferences("ride_speed", MODE_PRIVATE);
+    android.content.SharedPreferences prefs = SecurePrefs.ride(this);
     if (!prefs.contains(FuelTracking.REMAINING) || !requestNotificationsIfNeeded(prefs)) {
       FuelTracking.checkReminder(this, prefs);
     }
@@ -1031,7 +1035,7 @@ public class MainActivity extends Activity {
     if (fuelPanel != null) {
       fuelPanel.refresh();
       if (gauge != null && gauge.includesReadouts()) {
-        android.content.SharedPreferences prefs = getSharedPreferences("ride_speed", MODE_PRIVATE);
+        android.content.SharedPreferences prefs = SecurePrefs.ride(this);
         gauge.setControls(riding, prefs.getBoolean(MileageTest.ACTIVE, false), fuelPanel.reactState());
       }
     }
@@ -1047,7 +1051,7 @@ public class MainActivity extends Activity {
 
   boolean deleteAllRideData() {
     if (riding) return false;
-    android.content.SharedPreferences prefs = getSharedPreferences("ride_speed", MODE_PRIVATE);
+    android.content.SharedPreferences prefs = SecurePrefs.ride(this);
     android.content.SharedPreferences.Editor edit = prefs.edit();
     RideStore.clear(prefs, edit);
     FuelTracking.clearRideLedger(edit);
@@ -1074,7 +1078,7 @@ public class MainActivity extends Activity {
     super.onRequestPermissionsResult(code, permissions, results);
     setup.refresh();
     if (code == 7 && results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) {
-      FuelTracking.checkReminder(this, getSharedPreferences("ride_speed", MODE_PRIVATE));
+      FuelTracking.checkReminder(this, SecurePrefs.ride(this));
     }
   }
 
@@ -1108,13 +1112,15 @@ public class MainActivity extends Activity {
     }
   }
   @Override protected void onPause() {
+    SecurityGate.detach(this);
+    if (!SecurityGate.allowed(this)) { super.onPause(); return; }
     RideReact.of(this).pause();
     if (rideTools != null) rideTools.setActive(false);
     if (navigationPage != null) navigationPage.setActive(false);
     summaryHandler.removeCallbacks(returnToDial);
     dialFocusActive = false;
     dashboardTouched = false;
-    getSharedPreferences("ride_speed", MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(gpsUpdates);
+    SecurePrefs.ride(this).unregisterOnSharedPreferenceChangeListener(gpsUpdates);
     summaryHandler.removeCallbacks(refreshSpeed);
     hideModePulse();
     nowPlaying.stop();
@@ -1128,6 +1134,12 @@ public class MainActivity extends Activity {
   }
 
   @Override protected void onDestroy() {
+    if (!SecurityGate.allowed(this)) {
+      SecurityGate.detach(this);
+      super.onDestroy();
+      return;
+    }
+    SecurityGate.detach(this);
     if (android.os.Build.VERSION.SDK_INT >= 33 && navigationBack != null) {
       getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(navigationBack);
     }
@@ -1164,10 +1176,10 @@ public class MainActivity extends Activity {
     showMessage(status, "");
     riding = true;
     rideButton.setRiding(true);
-    gauge.setRange(getSharedPreferences("ride_speed", MODE_PRIVATE).getBoolean("adaptive_dial", true)
+    gauge.setRange(SecurePrefs.ride(this).getBoolean("adaptive_dial", true)
         ? DialRange.LOW : DialRange.HIGH);
     gauge.sweep();
-    requestNotificationsIfNeeded(getSharedPreferences("ride_speed", MODE_PRIVATE));
+    requestNotificationsIfNeeded(SecurePrefs.ride(this));
   }
 
   private void showAccuracyWarning(String missing, boolean gpsEnabled, boolean wifiEnabled) {
@@ -1188,6 +1200,8 @@ public class MainActivity extends Activity {
 
   @Override public void onCreate(Bundle b) {
     super.onCreate(b);
+    SecurityGate.attach(this);
+    if (!SecurityGate.allowed(this)) return;
     RideTheme.applyNightMode(this);
     shownLight = RideTheme.light(this);
     BACK = RideTheme.back(this);
@@ -1228,7 +1242,7 @@ public class MainActivity extends Activity {
     screen.setSaveFromParentEnabled(false);
     setContentView(screen);
     hideStatusBar(getWindow());
-    android.content.SharedPreferences ridePrefs = getSharedPreferences("ride_speed", MODE_PRIVATE);
+    android.content.SharedPreferences ridePrefs = SecurePrefs.ride(this);
     LinearLayout header = new LinearLayout(this);
     header.setGravity(android.view.Gravity.CENTER_VERTICAL);
     header.addView(label("Ride Assistant", 27, INK, true), new LinearLayout.LayoutParams(0, -2, 1));
@@ -1272,7 +1286,7 @@ public class MainActivity extends Activity {
     rideButton.setOnClickListener(v -> {
       if (riding) {
         historyBeforeEnd = RideStore.read(
-            getSharedPreferences("ride_speed", MODE_PRIVATE));
+            SecurePrefs.ride(this));
         stopService(new Intent(this, SpeedService.class));
         rideButton.setRiding(false);
         showMessage(status, "");
@@ -1335,7 +1349,7 @@ public class MainActivity extends Activity {
   }
 
   void toggleAdaptiveDial() {
-    android.content.SharedPreferences prefs = getSharedPreferences("ride_speed", MODE_PRIVATE);
+    android.content.SharedPreferences prefs = SecurePrefs.ride(this);
     boolean adaptive = !prefs.getBoolean("adaptive_dial", true);
     prefs.edit().putBoolean("adaptive_dial", adaptive).apply();
     gauge.setRange(currentDialRange(prefs, adaptive));
@@ -1543,7 +1557,7 @@ public class MainActivity extends Activity {
     navigationTab.setTextSize(13);
     settingsTab = addTab(tabs, "Settings");
     settingsTab.setTextSize(13);
-    rideTools = new RideTools(this, getSharedPreferences("ride_speed", MODE_PRIVATE));
+    rideTools = new RideTools(this, SecurePrefs.ride(this));
     pages.addView(rideTools, new FrameLayout.LayoutParams(-1, -1));
     navigationPage = new NavigationPage(this, this::openLocalAudio);
     pages.addView(navigationPage, new FrameLayout.LayoutParams(-1, -1));
@@ -1556,9 +1570,9 @@ public class MainActivity extends Activity {
     rideDataIcon = new AnimatedIcon(this, IconConfig.RIDE_DATA, MUTED);
     icons.addView(rideIcon, new LinearLayout.LayoutParams(0, dp(22), 1));
     icons.addView(rideDataIcon, new LinearLayout.LayoutParams(0, dp(22), 1));
+    icons.addView(new AnimatedIcon(this, IconConfig.TOOLS, MUTED), new LinearLayout.LayoutParams(0, dp(22), 1));
     icons.addView(new AnimatedIcon(this, IconConfig.GPS, MUTED), new LinearLayout.LayoutParams(0, dp(22), 1));
-    icons.addView(new AnimatedIcon(this, IconConfig.ROUTE_START, MUTED), new LinearLayout.LayoutParams(0, dp(22), 1));
-    icons.addView(new AnimatedIcon(this, IconConfig.ADAPTIVE, MUTED), new LinearLayout.LayoutParams(0, dp(22), 1));
+    icons.addView(new AnimatedIcon(this, IconConfig.SETTINGS_LOOP, MUTED), new LinearLayout.LayoutParams(0, dp(22), 1));
     FrameLayout.LayoutParams iconLayout = new FrameLayout.LayoutParams(-1, dp(22), Gravity.TOP);
     iconLayout.topMargin = dp(7);
     bar.addView(icons, iconLayout);

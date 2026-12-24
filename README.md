@@ -1,12 +1,14 @@
 # Ride Assistant
 
+[First-party code notice](FIRST_PARTY_EULA.md) · [Local security architecture](SECURITY_ARCHITECTURE.md)
+
 **[Open the interactive HTML app preview](https://mark48-50.github.io/ride-assistant/)** · [Preview source](docs/index.html)
 
 Explore the dashboard, ride data, and navigation layout in a browser. Preview values are simulated; GPS, music, and earbud controls require the Android app.
 
 Ride Assistant is an Android dashboard for motorcycle riders. Its screens use React Native, while GPS tracking, media, Bluetooth and notifications remain Android services. It brings GPS speed, trip history, petrol estimates, music controls, and supported Bluetooth earbud settings into one screen. The dashboard uses large speed digits, a real-time clock, and a slide control for starting and ending rides.
 
-**[Download the latest Android release](https://github.com/mark48-50/ride-assistant/releases/latest)** · [React Native branch](https://github.com/mark48-50/ride-assistant/tree/harish-react-native)
+**[Download the latest Android release](https://github.com/mark48-50/ride-assistant/releases/latest)** · [React Native branch](https://github.com/mark48-50/ride-assistant/tree/Harish-React-Native)
 
 ## Riding with fewer phone interactions
 
