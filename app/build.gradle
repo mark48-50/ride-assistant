@@ -61,7 +61,7 @@ android { namespace 'com.example.rideassistant'; compileSdk 35
     sourceSets.main.java.srcDir(secureSource)
     buildFeatures { buildConfig true }
     defaultConfig {
-        applicationId 'com.example.rideassistant'; minSdk 26; targetSdk 35; versionCode 12; versionName '0.9.3'
+        applicationId 'com.example.rideassistant'; minSdk 26; targetSdk 35; versionCode 14; versionName '0.9.5'
         buildConfigField 'boolean', 'SECURE_RELEASE', 'false'
         buildConfigField 'String', 'SECURE_SIGNER_SHA256', '""'
     }
@@ -82,6 +82,14 @@ android { namespace 'com.example.rideassistant'; compileSdk 35
             initWith secureRelease
             applicationIdSuffix '.securetest'
             versionNameSuffix '-securetest'
+            matchingFallbacks = ['release']
+            signingConfig signingConfigs.debug
+        }
+        // Isolated UI validation package. Never replaces the user's installed app.
+        rnTest {
+            initWith release
+            applicationIdSuffix '.rntest'
+            versionNameSuffix '-rntest'
             matchingFallbacks = ['release']
             signingConfig signingConfigs.debug
         }

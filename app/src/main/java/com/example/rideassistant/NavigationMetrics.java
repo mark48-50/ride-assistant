@@ -18,9 +18,15 @@ final class NavigationMetrics extends FrameLayout {
     private boolean mounted;
     private String[] values;
     private String distance = "0.00";
+    private final boolean landscape;
 
     NavigationMetrics(Activity activity) {
+        this(activity, false);
+    }
+
+    NavigationMetrics(Activity activity, boolean landscape) {
         super(activity);
+        this.landscape = landscape;
     }
 
     /** Mounts the React views the first time the page is shown, into the shared runtime. */
@@ -99,6 +105,7 @@ final class NavigationMetrics extends FrameLayout {
 
     private Bundle properties() {
         Bundle props = new Bundle();
+        props.putBoolean("landscape", landscape);
         if (values == null) return props;
         String[] keys = {"remaining", "eta", "speed", "time", "highest", "minutes"};
         for (int i = 0; i < keys.length; i++) props.putString(keys[i], values[i]);

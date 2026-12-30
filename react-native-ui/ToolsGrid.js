@@ -1,5 +1,5 @@
 import React, {useEffect, useState} from 'react';
-import {Modal, NativeModules, Pressable, ScrollView, Text, View} from 'react-native';
+import {Modal, NativeModules, Pressable, ScrollView, Text, useWindowDimensions, View} from 'react-native';
 import ToolCalculators from './ToolCalculators';
 import LottieIcon from './LottieIcon';
 import {themed, useColors} from './theme';
@@ -21,6 +21,9 @@ export default function ToolsGrid({light = false, gpsState = 'Waiting for GPS',
   gpsMode = 'Balanced', gpsModeIndex = 0, gpsDetails = '', gpsModeLocked = false}) {
   const c = useColors();
   const styles = use_styles();
+  const {width, height} = useWindowDimensions();
+  const portrait = height >= width;
+  const tileSize = Math.floor((width - 40) / 2);
   const [dialog, setDialog] = useState(null);
   const [calculator, setCalculator] = useState(null);
   const [nativeData, setNativeData] = useState(null);
@@ -60,10 +63,12 @@ export default function ToolsGrid({light = false, gpsState = 'Waiting for GPS',
     <View style={styles.grid}>
       {tools.map(tool => <Pressable key={tool.id} accessibilityRole="button"
         accessibilityLabel={tool.title} accessibilityHint={tool.description}
-        onPress={() => run(tool.id)} style={[styles.card, {backgroundColor: surface}]}>
-        <View style={styles.iconBox}><LottieIcon name={tool.icon} size={28} /></View>
-        <View>
-          <Text style={[styles.name, {color: foreground}]}>{tool.title}</Text>
+        onPress={() => run(tool.id)} style={[styles.card, {backgroundColor: surface},
+          portrait ? {width: tileSize, height: tileSize, flexDirection: 'column',
+            alignItems: 'flex-start', justifyContent: 'space-between'} : {width: '23.5%'}]}>
+        <View style={styles.iconBox}><LottieIcon name={tool.icon} size={20} /></View>
+        <View style={{flex: portrait ? 0 : 1}}>
+          <Text numberOfLines={2} style={[styles.name, {color: foreground}]}>{tool.title}</Text>
           <Text numberOfLines={2} style={[styles.description, {color: muted}]}>
             {tool.id === 'gps' ? gpsState : tool.description}</Text>
         </View>
@@ -122,16 +127,16 @@ export default function ToolsGrid({light = false, gpsState = 'Waiting for GPS',
 }
 
 const use_styles = themed(c => ({
-  content: {paddingHorizontal: 16, paddingTop: 24, paddingBottom: 30, gap: 16},
-  title: {fontSize: 32, fontWeight: '800'},
-  grid: {flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', gap: 10},
-  card: {width: '47%', minHeight: 148, borderRadius: 16, padding: 14,
-    justifyContent: 'space-between'},
-  iconBox: {width: 44, height: 44, borderRadius: 11, backgroundColor: c.iconBox,
+  content: {paddingHorizontal: 16, paddingTop: 16, paddingBottom: 20, gap: 10},
+  title: {fontSize: 22, fontWeight: '800'},
+  grid: {flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', gap: 8},
+  card: {width: '47%', minHeight: 72, borderRadius: 12, padding: 10,
+    flexDirection: 'row', alignItems: 'center', gap: 10},
+  iconBox: {width: 34, height: 34, borderRadius: 9, backgroundColor: c.iconBox,
     alignItems: 'center', justifyContent: 'center'},
   icon: {color: c.accent, fontSize: 26, fontWeight: '700'},
-  name: {fontSize: 16, fontWeight: '800'},
-  description: {fontSize: 12, marginTop: 3},
+  name: {fontSize: 13, fontWeight: '800'},
+  description: {fontSize: 11, marginTop: 2},
   mode: {minHeight: 54, paddingHorizontal: 16, borderRadius: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between'},
   modeLabel: {fontSize: 15, fontWeight: '700'},
   modeValue: {fontSize: 14, color: c.accent, fontWeight: '700'},

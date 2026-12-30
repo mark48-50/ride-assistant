@@ -2,6 +2,7 @@ package com.example.rideassistant;
 
 /** Retargets each GPS fix from the current needle position without overshooting. */
 final class DialMotion {
+    static final long MIN_MS = 120, MAX_MS = 350;
     private long startedAt;
     private long durationMs;
     private float from;
@@ -18,29 +19,21 @@ final class DialMotion {
     }
 
     void retarget(float speed, long now, float displayed, long fixIntervalMs) {
-        retarget(speed, now, displayed, fixIntervalMs, 0);
-    }
-
-    void retarget(float speed, long now, float displayed, long fixIntervalMs, float brakingStrength) {
         if (Float.compare(speed, target) == 0) return;
         double momentum = velocityAt(now);
         from = displayed;
         target = speed;
         startedAt = now;
         float delta = target - from;
-        // Keep motion alive across the next fix. Traffic gets a quicker initial
-        // response; cruising gets a longer, calmer sweep. Blend the two ranges.
-        double cruise = Math.max(0, Math.min(1, (speed - 40) / 15.0));
-        long trafficDuration = Math.max(1500, Math.min(2100, fixIntervalMs * 170 / 100));
-        durationMs = delta == 0 ? 0 : trafficDuration + Math.round(450 * cruise);
-        double brake = delta < 0 ? brakingStrength : 0;
-        long brakeDuration = Math.max(850, Math.min(1850, fixIntervalMs + 100));
-        durationMs -= Math.round((durationMs - brakeDuration) * brake);
+        // The reading is already up to one fix old, so the sweep only has to hide the step.
+        durationMs = delta == 0 ? 0 : duration(fixIntervalMs);
+        // A monotonic cubic needs an entry slope between 0 and 3 times the change.
         double slope = momentum * durationMs;
-        double defaultSlope = 2.2 - 1.1 * cruise;
-        // Start steeper for a real speed drop, then ease into the new reading.
-        double carry = slope * delta > 0 ? Math.min(Math.abs(slope / delta), 2.5) : defaultSlope;
-        entrySlope = (carry + (2.7 - carry) * brake) * delta;
+        entrySlope = (slope * delta > 0 ? Math.min(Math.abs(slope / delta), 2.5) : 2.0) * delta;
+    }
+
+    static long duration(long fixIntervalMs) {
+        return Math.max(MIN_MS, Math.min(MAX_MS, fixIntervalMs * 35 / 100));
     }
 
     boolean hasPending(long now) {

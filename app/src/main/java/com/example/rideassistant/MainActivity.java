@@ -17,7 +17,6 @@ public class MainActivity extends Activity {
   private RadioButton navigationTab;
   private RadioButton toolsTab;
   private RideReadouts readouts;
-  private android.widget.Button mileageButton;
   private TextView topValue, distanceValue, averageValue, durationValue;
   private RideDial gauge;
   private RideSlider rideButton;
@@ -29,14 +28,12 @@ public class MainActivity extends Activity {
   private boolean liveMarkerActive;
   private final java.util.HashSet<Long> newHistoryRows = new java.util.HashSet<>();
   private android.app.Dialog tripDialog;
-  private GlassSwitch autoButton;
-  private BudsModeSelector modes;
+
   private NowPlayingCard nowPlaying;
   private RideSetup setup;
   private ThemedSheet accuracyWarning;
   private ThemedSheet lowFuelWarning;
   private FuelPanel fuelPanel;
-  private Button budsPermission;
   private boolean riding;
   private TextView budsState, mediaVolume;
   private LinearLayout historyList;
@@ -47,11 +44,6 @@ public class MainActivity extends Activity {
   private boolean reactHistoryError;
   private Bundle lastDataSnapshot;
   private android.media.AudioManager audio;
-  private TextView modePulse;
-  private final android.util.SparseArray<Button> modeButtons = new android.util.SparseArray<>();
-  private android.animation.ValueAnimator buttonPulse;
-  private int pulsingMode;
-  private int highlightedMode = -1;
   private String renderedHistory;
   private final java.util.Map<Long, RideRouteView.Prepared> preparedRoutes =
       java.util.Collections.synchronizedMap(new java.util.LinkedHashMap<Long, RideRouteView.Prepared>(32, .75f, true) {
@@ -64,6 +56,11 @@ public class MainActivity extends Activity {
   private ScrollView dashboardScroll;
   private boolean dialFocusActive, dashboardTouched, tutorialActive;
   private ViewAnimator pages;
+  private LinearLayout chromeScreen, chromeSidebar, chromeTopBar, chromeLandscapeWrap;
+  private FrameLayout chromeBar;
+  private AnimatedIcon[] chromeSideIcons;
+  private boolean chromeChanges, chromeLandscape;
+  private int chromeInsetTop, chromeInsetBottom, chromeInsetLeft, chromeInsetRight;
   private final Runnable returnToDial = () -> {
     if (dialFocusActive && !dashboardTouched && !tutorialActive && hasWindowFocus()
         && pages.getDisplayedChild() == 0 && dashboardScroll.getScrollY() > 0) {
@@ -178,61 +175,8 @@ public class MainActivity extends Activity {
     parent.addView(value);
     return value;
   }
-  private boolean switchingMode;
-
-  private void setEarbudMode(int mode) {
-    if (switchingMode) return;
-    if (android.os.Build.VERSION.SDK_INT >= 31 &&
-        checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
-      requestPermissions(new String[]{Manifest.permission.BLUETOOTH_CONNECT}, 5);
-      showMessage(status, "Allow Nearby devices to change modes.");
-      return;
-    }
-    if (!T200Controller.isConnected(this)) return;
-    android.content.SharedPreferences prefs = SecurePrefs.ride(this);
-    long ride = prefs.getLong("ride_started", -1);
-    prefs.edit().putBoolean("buds_manual_override", true)
-        .remove("buds_switch_at").remove("buds_next_mode").remove("status").apply();
-    showAutoState(false);
-    hideModePulse();
-    switchingMode = true;
-    showMessage(status, "Switching to " + modeName(mode) + "\u2026");
-    T200Controller.setPairedMode(this, mode,
-        () -> prefs.getBoolean("buds_manual_override", false)
-            && (ride < 0 || prefs.getLong("ride_started", -1) == ride), message -> runOnUiThread(() -> {
-      switchingMode = false;
-      if (prefs.getBoolean("buds_manual_override", false)) {
-        showMessage(status, T200Controller.ACKNOWLEDGED.equals(message) ? "" : message);
-      }
-    }));
-  }
-
-  private void toggleAutomaticBuds() {
-    if (!T200Controller.isConnected(this)) return;
-    boolean enable = !autoButton.isSelected();
-    SecurePrefs.ride(this).edit().putBoolean("buds_manual_override", !enable)
-        .remove("buds_switch_at").remove("buds_next_mode").remove("status").apply();
-    showAutoState(enable);
-    hideModePulse();
-    showMessage(status, "");
-  }
-
-  private void showAutoState(boolean enabled) {
-    if (autoButton.isSelected() != enabled) autoButton.setSwitchOn(enabled, autoButton.isEnabled());
-  }
-
-  private void addModeButton(LinearLayout box, String label, int mode) {
-    Button button = control(box, label, false, false);
-    LinearLayout.LayoutParams layout = new LinearLayout.LayoutParams(0, dp(52), 1);
-    button.setLayoutParams(layout);
-    button.setPadding(dp(2), 0, dp(2), 0);
-    button.setTextSize(12);
-    button.setBackground(new android.graphics.drawable.RippleDrawable(
-        android.content.res.ColorStateList.valueOf(0x3459f5cf), null, surface(0xffffffff, 0xffffffff)));
-    button.setOnClickListener(v -> setEarbudMode(mode));
-    modeButtons.put(mode, button);
-  }
   TextView status;
+  private long lastRideAction = -10_000;
   private final android.os.Handler summaryHandler = new android.os.Handler(android.os.Looper.getMainLooper());
   private final android.content.SharedPreferences.OnSharedPreferenceChangeListener gpsUpdates =
       (prefs, key) -> {
@@ -259,7 +203,10 @@ public class MainActivity extends Activity {
       boolean fresh = riding && fix >= started && now - fix <= 3000;
       boolean hasReading = riding && fix >= started;
       float liveSpeed = hasReading ? stats.getFloat("live_speed", 0) : 0;
-      gauge.setSpeed(liveSpeed, hasReading ? fix : -1);
+      // A reading older than three seconds is cleared, never held.
+      gauge.setSpeed(fresh ? liveSpeed : 0, fresh ? fix : -1);
+      gauge.setGps(GpsStatus.label(riding, hasReading, hasReading ? now - fix : 0,
+          stats.getFloat("live_accuracy", -1)));
       int shownSpeed = Math.round(liveSpeed);
       if (lastIconSpeed >= 0 && hasReading && shownSpeed != lastIconSpeed && pages.getDisplayedChild() == 0) {
         rideIcon.cue();
@@ -276,7 +223,7 @@ public class MainActivity extends Activity {
       String clock = android.text.format.DateFormat.format(
           android.text.format.DateFormat.is24HourFormat(MainActivity.this) ? "HH:mm" : "h:mm a",
           RideClock.now()).toString();
-      boolean earbudsPresent = T200Controller.hasHeadphoneOutput(MainActivity.this);
+      boolean earbudsPresent = BudsManager.hasHeadphoneOutput(MainActivity.this);
       nowPlaying.setMusicEnabled(earbudsPresent);
       nowPlaying.setResumeCountdown(riding ? stats.getLong(RideAudio.RESUME_UNTIL, 0) - now : 0);
       rideButton.setRiding(riding);
@@ -297,7 +244,6 @@ public class MainActivity extends Activity {
       } else {
         readouts.update(clock, rideStatus, tripDistance, topValue.getText().toString(), animateReadouts);
       }
-      mileageButton.setEnabled(!riding);
       long duration = riding ? waitingToMove ? 0 : RideHistory.duration(stats, movingSince, now)
           : showFinishedRide ? stats.getLong("last_duration", 0) : 0;
       setTextIfChanged(durationValue, formatDuration(duration));
@@ -307,30 +253,14 @@ public class MainActivity extends Activity {
       liveStartIcon.setIconColor(riding ? MINT : MUTED);
       if (riding && !liveMarkerActive) liveStartIcon.cue();
       liveMarkerActive = riding;
-      int confirmed = stats.getInt("buds_mode", 0);
-      boolean connected = earbudsPresent && T200Controller.isConnected(MainActivity.this);
-      updateModeButtons(connected ? confirmed : 0);
-      boolean manual = stats.getBoolean("buds_manual_override", false);
-      showAutoState(connected && !manual);
-      updateBudsAvailability(connected, earbudsPresent);
-      String device = earbudsPresent ? T200Controller.connectedAudioName(MainActivity.this) : "";
+      mediaVolume.setAlpha(earbudsPresent ? 1f : 0.45f);
+      String device = earbudsPresent ? BudsManager.connectedAudioName(MainActivity.this) : "";
       if (!device.equals(seenEarbuds)) {
         earbudsIcon.setIconColor(earbudsPresent ? MINT : MUTED);
         earbudsIcon.cue();
         seenEarbuds = device;
       }
-      String mode = device.isEmpty() ? "No earbuds connected"
-          : connected ? device : device + " · Noise modes unavailable";
-      long remaining = stats.getLong("buds_switch_at", 0) - now;
-      if (connected && !manual && fresh && remaining > 0) {
-        int next = stats.getInt("buds_next_mode", 0);
-        showModePulse(confirmed, next, (remaining + 999) / 1000);
-      } else {
-        hideModePulse();
-        String error = stats.getString("status", "");
-        if (connected && riding && !error.isEmpty()) mode += "\n" + error;
-      }
-      showMessage(budsState, mode);
+      showMessage(budsState, device.isEmpty() ? "No earbuds connected" : device);
       int stream = android.media.AudioManager.STREAM_MUSIC;
       int maxVolume = audio.getStreamMaxVolume(stream);
       int percent = maxVolume > 0 ? Math.round(100f * audio.getStreamVolume(stream) / maxVolume) : 0;
@@ -339,23 +269,20 @@ public class MainActivity extends Activity {
       if (gauge.includesReadouts()) {
         gauge.setControls(riding, stats.getBoolean(MileageTest.ACTIVE, false), fuelPanel.reactState());
         Bundle buds = new Bundle();
-        buds.putString("device", budsState.getText().toString());
+        buds.putString("device", device);
         buds.putInt("volume", percent);
-        buds.putBoolean("connected", connected);
-        buds.putBoolean("auto", connected && !manual);
-        buds.putInt("mode", connected ? confirmed : 0);
-        buds.putInt("pending", connected && !manual && remaining > 0 ? stats.getInt("buds_next_mode", 0) : 0);
-        buds.putString("pulse", modePulse.getVisibility() == View.VISIBLE ? modePulse.getText().toString() : "");
-        boolean needsPermission = budsPermission.getVisibility() == View.VISIBLE;
-        buds.putBoolean("permission", needsPermission);
         Bundle music = nowPlaying.reactState();
         gauge.setMedia(music, buds);
-        int panelHeight = 1030 - (earbudsPresent ? 0 : 208)
-            + (earbudsPresent && music.getBoolean("accessNeeded") ? 48 : 0)
-            + (needsPermission ? 48 : 0) + (buds.getString("pulse", "").isEmpty() ? 0 : 20);
+        int panelHeight = (earbudsPresent ? 928 : 668)
+            + (earbudsPresent && music.getBoolean("accessNeeded") ? 48 : 0);
+        int panelPx = dp(panelHeight);
+        // The test build fits the portrait panel to the visible screen instead of scrolling.
+        if (RideReact.REACT_UI && dashboardScroll.getHeight() > 0) {
+          panelPx = Math.max(dp(480), dashboardScroll.getHeight() - dp(16 + 18));
+        }
         ViewGroup.LayoutParams panelLayout = gauge.getLayoutParams();
-        if (panelLayout.height != dp(panelHeight)) {
-          panelLayout.height = dp(panelHeight);
+        if (!chromeLandscape && panelLayout.height != panelPx) {
+          panelLayout.height = panelPx;
           gauge.setLayoutParams(panelLayout);
         }
       }
@@ -368,87 +295,6 @@ public class MainActivity extends Activity {
       summaryHandler.postDelayed(this, 500);
     }
   };
-
-  private void updateBudsAvailability(boolean connected, boolean earbudsPresent) {
-    boolean needsPermission = android.os.Build.VERSION.SDK_INT >= 31 &&
-        checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED;
-    budsPermission.setVisibility(needsPermission && earbudsPresent
-        ? android.view.View.VISIBLE : android.view.View.GONE);
-    mediaVolume.setAlpha(earbudsPresent ? 1f : 0.45f);
-    modes.setAlpha(connected ? 1 : 0.35f);
-    for (int i = 0; i < modeButtons.size(); i++) modeButtons.valueAt(i).setEnabled(connected);
-    setBudsEnabled(autoButton, connected);
-  }
-
-  private void setBudsEnabled(Button button, boolean enabled) {
-    button.setEnabled(enabled);
-    button.setAlpha(enabled ? 1 : 0.35f);
-  }
-
-  private void updateModeButtons(int confirmed) {
-    if (highlightedMode == confirmed) return;
-    highlightedMode = confirmed;
-    modes.moveTo(modePosition(confirmed));
-    for (int i = 0; i < modeButtons.size(); i++) {
-      int mode = modeButtons.keyAt(i);
-      modeButtons.valueAt(i).setSelected(mode == confirmed);
-      if (mode != pulsingMode) styleModeButton(mode);
-    }
-  }
-
-  private void styleModeButton(int mode) {
-    Button button = modeButtons.get(mode);
-    if (button == null) return;
-    boolean selected = mode == highlightedMode;
-    button.setTextColor(selected || mode == pulsingMode ? MINT : INK);
-  }
-
-  private void showModePulse(int current, int next, long seconds) {
-    if (pulsingMode != next) {
-      hideModePulse();
-      int index = modePosition(next);
-      if (index < 0) return;
-      pulsingMode = next;
-      styleModeButton(next);
-      modes.setPulse(index, 1);
-      if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
-        buttonPulse = android.animation.ValueAnimator.ofFloat(0, 1);
-        buttonPulse.setDuration(500);
-        buttonPulse.setRepeatMode(android.animation.ValueAnimator.REVERSE);
-        buttonPulse.setRepeatCount(android.animation.ValueAnimator.INFINITE);
-        buttonPulse.addUpdateListener(frame -> modes.setPulse(index, (float) frame.getAnimatedValue()));
-        buttonPulse.start();
-      }
-    }
-    String arrow = modePosition(next) < modePosition(current) ? "\u2190" : "\u2192";
-    modePulse.setText(arrow + "  " + modeName(next) + " in " + seconds + " s");
-    modePulse.setVisibility(android.view.View.VISIBLE);
-  }
-
-  private int modePosition(int mode) {
-    return mode == 8 ? 0 : mode == 1 ? 1 : mode == 2 ? 2 : -1;
-  }
-
-  private void hideModePulse() {
-    if (buttonPulse != null) {
-      buttonPulse.cancel();
-      buttonPulse = null;
-    }
-    int previous = pulsingMode;
-    pulsingMode = 0;
-    styleModeButton(previous);
-    modes.setPulse(-1, 0);
-    modePulse.setVisibility(android.view.View.GONE);
-  }
-
-  private static String modeName(int mode) {
-    switch (mode) {
-      case 8: return "Noise Cancellation";
-      case 1: return "Normal";
-      case 2: return "Transparency";
-      default: return "Unknown";
-    }
-  }
 
   private static String formatDuration(long duration) {
     long seconds = duration / 1000;
@@ -486,6 +332,11 @@ public class MainActivity extends Activity {
           row.putString("title", rideTitle(i + 1, ride));
           row.putString("date", date.format(new java.util.Date(ride.optLong("start"))));
           row.putString("distance", distanceReading(ride.optDouble("distance", 0)));
+          row.putString("duration", formatDuration(ride.optLong("duration")));
+          row.putString("average", formatMetric((float) ride.optDouble("average", 0), "%.1f km/h"));
+          row.putString("highest", formatMetric((float) ride.optDouble("top", 0), "%.1f km/h"));
+          row.putString("fuel", String.format(java.util.Locale.getDefault(), "%.2f L", ride.optDouble("fuel_l", 0)));
+          row.putString("cost", String.format(java.util.Locale.getDefault(), "₹%.2f", ride.optDouble("fuel_cost", 0)));
           rows.add(row);
         }
       } catch (org.json.JSONException invalid) {
@@ -644,44 +495,30 @@ public class MainActivity extends Activity {
     return total;
   }
 
-  private void mileageTest(android.content.SharedPreferences prefs) {
-    if (prefs.contains("ride_started")) return;
-    if (!prefs.getBoolean(MileageTest.ACTIVE, false)) {
-      MileageTest.start(prefs);
-      mileageButton.setText("Stop mileage test");
+  private void mileageCommand(String command) {
+    android.content.SharedPreferences prefs = SecurePrefs.ride(this);
+    if ("ride".equals(command)) {
+      if (rideTab != null) rideTab.setChecked(true);
       return;
     }
-    float km = prefs.getFloat(MileageTest.KM, 0);
-    if (km <= 0) {
-      ThemedSheet empty = new ThemedSheet(this, "Mileage test");
-      empty.message("No distance recorded yet. Start a GPS ride to collect data.");
-      empty.button("Keep testing", true, empty::dismiss);
-      empty.button("Cancel test", false, () -> {
-        empty.dismiss();
-        prefs.edit().remove(MileageTest.ACTIVE).apply();
-        mileageButton.setText("Start mileage test");
-      });
-      empty.show();
-      return;
+    boolean active = prefs.getBoolean(MileageTest.ACTIVE, false);
+    double capacity = prefs.getFloat(FuelTracking.CAPACITY, 0);
+    String error = null;
+    if ("cancel".equals(command)) MileageTest.cancel(prefs);
+    else if (prefs.contains("ride_started")) error = "End the current ride first.";
+    else if (command.startsWith("start:") && !active) {
+      String[] parts = command.split(":", 3);
+      boolean measured = parts.length > 2 && "measured".equals(parts[1]);
+      double litres = measured ? MileageCalc.litres(parts[2]) : 0;
+      if (measured) error = MileageCalc.tankProblem(litres, capacity);
+      if (error == null) MileageTest.start(prefs, parts[1], litres);
+    } else if (command.startsWith("finish:") && active) {
+      error = MileageTest.finish(prefs, command.substring("finish:".length()), capacity);
     }
-    ThemedSheet confirm = new ThemedSheet(this, "Finish mileage test?");
-    confirm.message(distanceReading(km) + " recorded. Confirm you used 1 litre of petrol.");
-    confirm.button("Confirm 1 litre", true, () -> {
-      confirm.dismiss();
-      String result = String.format(java.util.Locale.getDefault(),
-          "%.1f km/L · Based on 1 L confirmed by you\n\nSteady cruising: %.2f km\nVarying speed: %.2f km\nStrong acceleration events: %d",
-          km, prefs.getFloat(MileageTest.STEADY, 0), prefs.getFloat(MileageTest.VARYING, 0),
-          prefs.getInt(MileageTest.EVENTS, 0));
-      prefs.edit().remove(MileageTest.ACTIVE).apply();
-      mileageButton.setText("Start mileage test");
-      ThemedSheet done = new ThemedSheet(this, "Mileage test result");
-      done.message(result);
-      done.button("Done", true, done::dismiss);
-      done.show();
-    });
-    confirm.button("Keep testing", false, confirm::dismiss);
-    confirm.show();
+    RideSettings.mileageError = error == null ? "" : error;
+    if (rideSettings != null) rideSettings.applyTheme(this);
   }
+
   private void updateTripCounter(double km, boolean riding) {
     String reading = distanceReading(km);
     if (reading.contentEquals(distanceValue.getText())) return;
@@ -1090,7 +927,7 @@ public class MainActivity extends Activity {
   @Override protected void onActivityResult(int request, int result, Intent data) {
     super.onActivityResult(request, result, data);
     if (request != OPEN_AUDIO || result != RESULT_OK || data == null || data.getData() == null
-        || !T200Controller.hasHeadphoneOutput(this)) return;
+        || !BudsManager.hasHeadphoneOutput(this)) return;
     MusicPlayer.select(this, getPackageName());
     startForegroundService(new Intent(this, LocalPlaybackService.class).setAction(LocalPlaybackService.LOAD)
         .setData(data.getData()).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
@@ -1122,7 +959,6 @@ public class MainActivity extends Activity {
     dashboardTouched = false;
     SecurePrefs.ride(this).unregisterOnSharedPreferenceChangeListener(gpsUpdates);
     summaryHandler.removeCallbacks(refreshSpeed);
-    hideModePulse();
     nowPlaying.stop();
     super.onPause();
   }
@@ -1217,7 +1053,14 @@ public class MainActivity extends Activity {
     screen.setOrientation(LinearLayout.VERTICAL);
     screen.setBackgroundColor(RideTheme.back(this));
     pages = new ViewAnimator(this);
-    screen.addView(pages, new LinearLayout.LayoutParams(-1, 0, 1));
+    // Starting directly in landscape (cold launch, or recreated by a theme change while
+    // rotated): the React Native dial/screens must never get their first measure pass at the
+    // full device width and then jump into the narrower sidebar-inset width a moment later.
+    // Leave `pages` unattached here; applyChrome() below attaches it to its real, final-width
+    // container once, before anything inside it (the RN root view included) is ever measured.
+    boolean startsInLandscape = RideReact.REACT_UI
+        && getResources().getConfiguration().orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE;
+    if (!startsInLandscape) screen.addView(pages, new LinearLayout.LayoutParams(-1, 0, 1));
     ScrollView scroll = new ScrollView(this);
     dashboardScroll = scroll;
     scroll.setOnScrollChangeListener((View.OnScrollChangeListener)
@@ -1265,16 +1108,6 @@ public class MainActivity extends Activity {
       readouts = new RideReadouts(this);
       box.addView(readouts, new LinearLayout.LayoutParams(-1, dp(104)));
     }
-    mileageButton = new android.widget.Button(this);
-    mileageButton.setAllCaps(false);
-    mileageButton.setMinHeight(dp(48));
-    mileageButton.setTextColor(MINT);
-    mileageButton.setBackground(new android.graphics.drawable.RippleDrawable(
-        android.content.res.ColorStateList.valueOf(0x3459f5cf), surface(PANEL, LINE), null));
-    mileageButton.setText(ridePrefs.getBoolean(MileageTest.ACTIVE, false)
-        ? "Stop mileage test" : "Start mileage test");
-    mileageButton.setOnClickListener(v -> mileageTest(ridePrefs));
-    if (!gauge.includesReadouts()) box.addView(mileageButton);
     fuelPanel = new FuelPanel(this, ridePrefs, this::refillSaved);
     LinearLayout.LayoutParams fuelLayout = new LinearLayout.LayoutParams(-1, -2);
     fuelLayout.topMargin = dp(8);
@@ -1295,7 +1128,7 @@ public class MainActivity extends Activity {
       }
     });
     nowPlaying = new NowPlayingCard(this, this::openLocalAudio);
-    boolean earbudsPresent = T200Controller.hasHeadphoneOutput(this);
+    boolean earbudsPresent = BudsManager.hasHeadphoneOutput(this);
     nowPlaying.setMusicEnabled(earbudsPresent);
     LinearLayout.LayoutParams musicLayout = new LinearLayout.LayoutParams(-1, -2);
     musicLayout.topMargin = dp(14);
@@ -1316,24 +1149,6 @@ public class MainActivity extends Activity {
     budsLabels.addView(budsState);
     mediaVolume = label("Media volume: 0%", 11, MUTED, false);
     budsLabels.addView(mediaVolume);
-    autoButton = new GlassSwitch(this, "Auto on", "Auto off", "Earbud automation");
-    boolean budsConnected = earbudsPresent && T200Controller.isConnected(this);
-    autoButton.setSwitchOn(budsConnected && !ridePrefs.getBoolean("buds_manual_override", false), false);
-    budsHeader.addView(autoButton, new LinearLayout.LayoutParams(dp(98), dp(48)));
-    autoButton.setOnClickListener(v -> toggleAutomaticBuds());
-    modePulse = label("", 13, MINT, true);
-    modePulse.setVisibility(View.GONE);
-    if (!gauge.includesReadouts()) box.addView(modePulse);
-    modes = new BudsModeSelector(this);
-    if (!gauge.includesReadouts()) box.addView(modes, new LinearLayout.LayoutParams(-1, dp(50)));
-    addModeButton(modes, "ANC", 0x08);
-    addModeButton(modes, "Normal", 0x01);
-    addModeButton(modes, "Transparency", 0x02);
-    budsPermission = control(box, "Allow Nearby devices", false, false);
-    if (gauge.includesReadouts()) box.removeView(budsPermission);
-    budsPermission.setOnClickListener(v -> requestPermissions(
-        new String[]{Manifest.permission.BLUETOOTH_CONNECT}, 5));
-    updateBudsAvailability(budsConnected, earbudsPresent);
     status = label("", 14, MUTED, false);
     status.setPadding(0, dp(8), 0, 0);
     box.addView(status);
@@ -1374,16 +1189,6 @@ public class MainActivity extends Activity {
       nowPlaying.reactAction(action.substring(6));
       return;
     }
-    if (action.startsWith("buds:")) {
-      switch (action.substring(5)) {
-        case "anc": setEarbudMode(8); return;
-        case "normal": setEarbudMode(1); return;
-        case "transparency": setEarbudMode(2); return;
-        case "auto": toggleAutomaticBuds(); return;
-        case "permission": budsPermission.performClick(); return;
-        default: return;
-      }
-    }
     if (action.startsWith("tools:")) {
       if (rideTools != null) rideTools.reactAction(action.substring(6));
       return;
@@ -1399,6 +1204,18 @@ public class MainActivity extends Activity {
       } catch (NumberFormatException ignored) { }
       return;
     }
+    if (action.startsWith("settings:mileage:")) {
+      mileageCommand(action.substring("settings:mileage:".length()));
+      return;
+    }
+    if (action.startsWith("settings:gps:")) {
+      int choice = action.charAt(action.length() - 1) - '0';
+      if (!SpeedService.hasRunningSession() && choice >= 0 && choice < GpsMode.NAMES.length) {
+        SecurePrefs.ride(this).edit().putInt(GpsMode.KEY, choice).apply();
+      }
+      if (rideSettings != null) rideSettings.applyTheme(this);
+      return;
+    }
     if ("settings:tutorial".equals(action)) {
       replayTutorial();
       return;
@@ -1410,10 +1227,12 @@ public class MainActivity extends Activity {
     }
     switch (action) {
       case "ride":
-        rideButton.performClick();
-        break;
-      case "mileage":
-        if (!riding) mileageButton.performClick();
+        // One gesture, one action. The short delay lets the slider draw its feedback first.
+        long pressed = android.os.SystemClock.elapsedRealtime();
+        if (pressed - lastRideAction < 1200) break;
+        lastRideAction = pressed;
+        android.util.Log.d("RideTrace", "ride action t=" + pressed);
+        summaryHandler.postDelayed(rideButton::performClick, 80);
         break;
       case "refill":
         fuelPanel.showRefill();
@@ -1557,12 +1376,14 @@ public class MainActivity extends Activity {
     navigationTab.setTextSize(13);
     settingsTab = addTab(tabs, "Settings");
     settingsTab.setTextSize(13);
-    rideTools = new RideTools(this, SecurePrefs.ride(this));
-    pages.addView(rideTools, new FrameLayout.LayoutParams(-1, -1));
-    navigationPage = new NavigationPage(this, this::openLocalAudio);
-    pages.addView(navigationPage, new FrameLayout.LayoutParams(-1, -1));
-    rideSettings = new RideSettings(this, this::replayTutorial);
-    pages.addView(rideSettings, new FrameLayout.LayoutParams(-1, -1));
+    // Tools/Navigation/Settings each mount their own RN root view. Building all three up front
+    // (like Ride Data already deferred) would have five extra RN components registering and
+    // doing initial render work on the JS thread while the Ride tab's own content is still
+    // trying to reach its first paint. Hold a cheap placeholder at each index instead, and
+    // build the real tab only the first time someone actually opens it (see ensureTab()).
+    pages.addView(new FrameLayout(this), new FrameLayout.LayoutParams(-1, -1));
+    pages.addView(new FrameLayout(this), new FrameLayout.LayoutParams(-1, -1));
+    pages.addView(new FrameLayout(this), new FrameLayout.LayoutParams(-1, -1));
     bar.addView(tabs, new FrameLayout.LayoutParams(-1, -2));
     LinearLayout icons = new LinearLayout(this);
     icons.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
@@ -1586,12 +1407,198 @@ public class MainActivity extends Activity {
       int page = pages.getDisplayedChild();
       rideIcon.setIconColor(page != 0 ? MUTED : MINT);
       rideDataIcon.setIconColor(page == 1 ? MINT : MUTED);
-      rideTools.setBackgroundColor(BACK);
-      navigationPage.applyTheme();
-      rideSettings.applyTheme(this);
+      if (rideTools != null) rideTools.setBackgroundColor(BACK);
+      if (navigationPage != null) navigationPage.applyTheme();
+      if (rideSettings != null) rideSettings.applyTheme(this);
     });
     styleSystemBars();
-    screen.addView(bar, new LinearLayout.LayoutParams(-1, -2));
+    if (RideReact.REACT_UI) {
+      chromeChanges = true;
+      chromeScreen = screen;
+      chromeBar = bar;
+      // Keep every edge of the chrome clear of the status bar, any display cutout and the
+      // navigation bar (which docks to a screen side, not just the bottom, in landscape on
+      // gesture- and 3-button-nav devices alike), so no tab, icon or label ever sits under them.
+      chromeScreen.setOnApplyWindowInsetsListener((v, insets) -> {
+        int left = insets.getSystemWindowInsetLeft();
+        int top = insets.getSystemWindowInsetTop();
+        int right = insets.getSystemWindowInsetRight();
+        int bottom = insets.getSystemWindowInsetBottom();
+        boolean changed = left != chromeInsetLeft || top != chromeInsetTop
+            || right != chromeInsetRight || bottom != chromeInsetBottom;
+        chromeInsetLeft = left;
+        chromeInsetTop = top;
+        chromeInsetRight = right;
+        chromeInsetBottom = bottom;
+        v.setPadding(left, top, right, bottom);
+        // The first layout pass in onCreate runs before insets are delivered, so the landscape
+        // content pane's fixed pixel height (screen height minus the real inset and top-bar
+        // heights) is only correct once the real inset values are known. Android can redeliver
+        // the same insets on later, unrelated layout passes (e.g. a tab switch); re-running the
+        // full chrome rebuild on those does nothing useful and risks racing the tab-switch's own
+        // view changes, so only rebuild when the inset values actually changed.
+        if (changed && chromeLandscapeWrap != null) applyChrome(chromeLandscape, false, true);
+        return insets.consumeSystemWindowInsets();
+      });
+      chromeScreen.requestApplyInsets();
+      String[] sideLabels = {"Ride", "Ride Data", "Tools", "Navigation", "Settings"};
+      IconConfig[] sideIcons = {IconConfig.SPEEDOMETER, IconConfig.RIDE_DATA, IconConfig.TOOLS, IconConfig.GPS, IconConfig.SETTINGS_LOOP};
+      RadioButton[] sideTargets = {rideTab, dataTab, toolsTab, navigationTab, settingsTab};
+      chromeSideIcons = new AnimatedIcon[5];
+      // A slim top bar carrying only the brand mark and title (no tab items in it), with
+      // navigation moved into a compact left sidebar of icon+label rows below it — this keeps
+      // the dial and map as the largest things on screen instead of a wide tab strip.
+      chromeTopBar = new LinearLayout(this);
+      chromeTopBar.setOrientation(LinearLayout.HORIZONTAL);
+      chromeTopBar.setBackgroundColor(PANEL);
+      chromeTopBar.setGravity(Gravity.CENTER_VERTICAL);
+      chromeTopBar.setPadding(dp(14), dp(6), dp(14), dp(6));
+      AnimatedIcon brandIcon = new AnimatedIcon(this, IconConfig.SPEEDOMETER, MINT);
+      chromeTopBar.addView(brandIcon, new LinearLayout.LayoutParams(dp(22), dp(22)));
+      TextView brandTitle = label("Ride Assistant", 15, INK, true);
+      LinearLayout.LayoutParams brandParams = new LinearLayout.LayoutParams(-2, -2);
+      brandParams.setMarginStart(dp(8));
+      chromeTopBar.addView(brandTitle, brandParams);
+      chromeSidebar = new LinearLayout(this);
+      chromeSidebar.setOrientation(LinearLayout.VERTICAL);
+      chromeSidebar.setBackgroundColor(PANEL);
+      chromeSidebar.setPadding(0, dp(6), 0, dp(6));
+      for (int i = 0; i < 5; i++) {
+        final int shownIndex = i;
+        LinearLayout item = new LinearLayout(this);
+        item.setOrientation(LinearLayout.VERTICAL);
+        item.setGravity(Gravity.CENTER);
+        item.setPadding(dp(4), dp(2), dp(4), dp(2));
+        item.setMinimumHeight(dp(48));
+        item.setBackground(pillBackground());
+        item.setTag("chromeTabPill");
+        AnimatedIcon icon = new AnimatedIcon(this, sideIcons[i], MUTED);
+        chromeSideIcons[i] = icon;
+        item.addView(icon, new LinearLayout.LayoutParams(dp(19), dp(19)));
+        TextView lbl = label(sideLabels[i], 12, MUTED, false);
+        lbl.setTag("chromeLabel");
+        LinearLayout.LayoutParams lblParams = new LinearLayout.LayoutParams(-2, -2);
+        lblParams.setMarginStart(0);
+        lbl.setTextSize(11);
+        lbl.setSingleLine(true);
+        item.addView(lbl, lblParams);
+        item.setClickable(true);
+        item.setFocusable(true);
+        item.setOnClickListener(v -> sideTargets[shownIndex].setChecked(true));
+        LinearLayout.LayoutParams itemParams = new LinearLayout.LayoutParams(-1, 0, 1);
+        itemParams.setMargins(dp(6), i == 0 ? 0 : dp(4), dp(6), 0);
+        chromeSidebar.addView(item, itemParams);
+      }
+      tabs.setOnCheckedChangeListener((group, selected) -> {
+        int shown = selected == settingsTab.getId() ? 4 : selected == navigationTab.getId() ? 3 : selected == toolsTab.getId() ? 2 : selected == dataTab.getId() ? 1 : 0;
+        showTab(shown);
+        if (shown == 4 && rideSettings != null) rideSettings.applyTheme(this);
+        updateChromeSelection(shown);
+      });
+      updateChromeSelection(dataOpen ? 1 : 0);
+      applyChrome(getResources().getConfiguration().orientation
+          == android.content.res.Configuration.ORIENTATION_LANDSCAPE, false);
+      setUpRotationMotion();
+    } else {
+      screen.addView(bar, new LinearLayout.LayoutParams(-1, -2));
+    }
+  }
+
+  private android.graphics.drawable.GradientDrawable pillBackground() {
+    android.graphics.drawable.GradientDrawable d = new android.graphics.drawable.GradientDrawable();
+    d.setCornerRadius(dp(10));
+    d.setColor(0x00000000);
+    return d;
+  }
+
+  private void updateChromeSelection(int shown) {
+    if (chromeSideIcons == null) return;
+    for (int i = 0; i < chromeSideIcons.length; i++) {
+      boolean selected = i == shown;
+      boolean outline = selected && i == 3;
+      int tint = !selected ? MUTED : outline ? MINT : INK;
+      chromeSideIcons[i].setIconColor(tint);
+      View item = (View) chromeSideIcons[i].getParent();
+      TextView lbl = (TextView) item.findViewWithTag("chromeLabel");
+      if (lbl != null) lbl.setTextColor(tint);
+      android.graphics.drawable.GradientDrawable pill = pillBackground();
+      if (selected) {
+        if (outline) pill.setStroke(dp(1), MINT);
+        pill.setColor(outline ? 0x1a31ead2 : 0x4031ead2);
+      }
+      item.setBackground(pill);
+    }
+  }
+
+  /** Rebuilds the top-level chrome (sidebar in landscape, bottom bar in portrait) with
+   *  an automatic fade/move transition instead of an activity recreation on rotation. */
+  private void applyChrome(boolean landscape, boolean animate) {
+    applyChrome(landscape, animate, false);
+  }
+
+  private void applyChrome(boolean landscape, boolean animate, boolean force) {
+    if (!force && chromeLandscape == landscape && chromeLandscapeWrap != null) return;
+    chromeLandscape = landscape;
+    if (pages.getParent() != null) ((ViewGroup) pages.getParent()).removeView(pages);
+    if (chromeBar.getParent() != null) ((ViewGroup) chromeBar.getParent()).removeView(chromeBar);
+    if (chromeLandscapeWrap != null && chromeLandscapeWrap.getParent() != null) {
+      ((ViewGroup) chromeLandscapeWrap.getParent()).removeView(chromeLandscapeWrap);
+    }
+    if (chromeTopBar.getParent() != null) ((ViewGroup) chromeTopBar.getParent()).removeView(chromeTopBar);
+    if (chromeSidebar.getParent() != null) ((ViewGroup) chromeSidebar.getParent()).removeView(chromeSidebar);
+    if (landscape) {
+      if (chromeLandscapeWrap == null) {
+        chromeLandscapeWrap = new LinearLayout(this);
+        chromeLandscapeWrap.setOrientation(LinearLayout.VERTICAL);
+      }
+      chromeLandscapeWrap.removeAllViews();
+      int topBarHeight = 0;
+      chromeTopBar.setVisibility(View.GONE);
+      LinearLayout innerRow = new LinearLayout(this);
+      innerRow.setOrientation(LinearLayout.HORIZONTAL);
+      ScrollView sidebarScroll = new ScrollView(this);
+      sidebarScroll.setVerticalScrollBarEnabled(false);
+      sidebarScroll.setFillViewport(true);
+      sidebarScroll.addView(chromeSidebar, new ScrollView.LayoutParams(-1, -2));
+      int sidebarWidth = dp(94);
+      innerRow.addView(sidebarScroll, new LinearLayout.LayoutParams(sidebarWidth, -1));
+      // A weighted (layout_weight) size here forces Android's two-pass weighted measure on
+      // EVERY layout pass. RideDial pushes new props into the React root roughly every 500ms
+      // (gauge.setReadouts from refreshSpeed), and each of those re-renders re-triggers that
+      // weighted remeasure; small rounding differences between passes then compound, so the
+      // whole RN panel (dial, "Adaptive" toggle, ...) visibly crept over time. An explicit,
+      // fixed pixel size removes the weighted remeasure entirely: the content pane's size is
+      // set once here and never recomputed by an unrelated prop update.
+      int pagesWidth = getResources().getDisplayMetrics().widthPixels
+          - chromeInsetLeft - chromeInsetRight - sidebarWidth;
+      int pagesHeight = getResources().getDisplayMetrics().heightPixels
+          - chromeInsetTop - chromeInsetBottom - topBarHeight;
+      innerRow.addView(pages, new LinearLayout.LayoutParams(pagesWidth, -1));
+      chromeLandscapeWrap.addView(innerRow, new LinearLayout.LayoutParams(-1, pagesHeight));
+      chromeBar.setVisibility(View.GONE);
+      chromeScreen.addView(chromeLandscapeWrap, 0, new LinearLayout.LayoutParams(-1, 0, 1));
+      sizeRideBox(pagesHeight);
+    } else {
+      chromeBar.setVisibility(View.VISIBLE);
+      chromeScreen.addView(pages, 0, new LinearLayout.LayoutParams(-1, 0, 1));
+      chromeScreen.addView(chromeBar, new LinearLayout.LayoutParams(-1, -2));
+      sizeRideBox(-1);
+    }
+  }
+
+  // Portrait stacks the whole Ride panel (dial, readouts, fuel, music, buds, slider) in one
+  // scrollable column, so the gauge view is given a generous fixed height (1030dp) to hold it
+  // all. Landscape instead renders a fixed two-column layout that must fit the actual screen
+  // with no scrolling: reusing that same 1030dp height there was the root cause of the dial
+  // being clipped and fuel/music/buds only reachable by scrolling. Size the gauge to exactly
+  // the real available pixel height instead, so its RN root is a bounded flex container that
+  // the JS side lays out to fit, rather than an oversized canvas sliced by a scroll viewport.
+  private void sizeRideBox(int pagesHeightPx) {
+    if (gauge == null || !gauge.includesReadouts()) return;
+    ViewGroup.LayoutParams lp = gauge.getLayoutParams();
+    if (lp == null) return;
+    lp.height = pagesHeightPx >= 0 ? Math.max(dp(240), pagesHeightPx - dp(16 + 18)) : dp(1030);
+    gauge.setLayoutParams(lp);
   }
 
   @Override protected void onNewIntent(Intent intent) {
@@ -1686,18 +1693,143 @@ public class MainActivity extends Activity {
     decor.setSystemUiVisibility(shownLight ? flags | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR : flags);
   }
 
+  private RotationMotion rotationMotion;
+  private int shownRotation;
+
+  boolean rotating() { return rotationMotion != null && rotationMotion.isRunning(); }
+
+  private int displayRotation() {
+    return getWindowManager().getDefaultDisplay().getRotation();
+  }
+
+  private void setUpRotationMotion() {
+    if (rotationMotion != null || chromeSideIcons == null) return;
+    rotationMotion = new RotationMotion(this, this::motionShots);
+    // The overlay replaces Android's own rotate-a-screenshot animation.
+    if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
+      android.view.WindowManager.LayoutParams window = getWindow().getAttributes();
+      window.rotationAnimation = android.view.WindowManager.LayoutParams.ROTATION_ANIMATION_JUMPCUT;
+      getWindow().setAttributes(window);
+    }
+    shownRotation = displayRotation();
+    View decor = getWindow().getDecorView();
+    decor.getViewTreeObserver().addOnPreDrawListener(() -> {
+      // Only trust the rotation while the window still matches it.
+      int rotation = displayRotation();
+      boolean wide = decor.getWidth() > decor.getHeight();
+      if (wide == (getResources().getConfiguration().orientation
+          == android.content.res.Configuration.ORIENTATION_LANDSCAPE) && wide == (rotation % 2 == 1))
+        shownRotation = rotation;
+      return true;
+    });
+  }
+
+  private java.util.Map<String, RotationMotion.Shot> motionShots(boolean landscape) {
+    java.util.Map<String, RotationMotion.Shot> shots = new java.util.LinkedHashMap<>();
+    RadioButton[] tabs = {rideTab, dataTab(), toolsTab, navigationTab, settingsTab};
+    View menu = landscape ? (View) chromeSidebar.getParent() : chromeBar;
+    if (menu == null || !menu.isShown() || menu.getWidth() <= 0
+        || (landscape ? menu.getHeight() < menu.getWidth() : menu.getWidth() < menu.getHeight())) return null;
+    android.graphics.Bitmap plain = android.graphics.Bitmap.createBitmap(1, 1, android.graphics.Bitmap.Config.ARGB_8888);
+    plain.eraseColor(PANEL);
+    int[] at = new int[2];
+    menu.getLocationInWindow(at);
+    shots.put("menu", new RotationMotion.Shot(plain, at[0] + menu.getWidth() / 2f, at[1] + menu.getHeight() / 2f,
+        menu.getWidth(), menu.getHeight(), 0));
+    java.util.Map<String, RotationMotion.Shot> parts = new java.util.LinkedHashMap<>();
+    View page = null;
+    int index = 0;
+    for (int i = 0; i < pages.getChildCount(); i++) {
+      if (pages.getChildAt(i).getVisibility() == View.VISIBLE) {
+        page = pages.getChildAt(i);
+        index = i;
+        break;
+      }
+    }
+    if (page == null || page.getWidth() <= 0) return null;
+    if (page == navigationPage) navigationPage.motionParts(parts);
+    else taggedParts(page, landscape ? "ra:L:" : "ra:P:", parts);
+    // Ride and Settings are React screens: wait until they have drawn this orientation.
+    if (parts.isEmpty() && (index == 0 || index == 4)) return null;
+    if (parts.isEmpty()) {
+      RotationMotion.Shot whole = RotationMotion.shot(page, null);
+      if (whole != null) parts.put("page", whole);
+    }
+    shots.putAll(parts);
+    for (int i = 0; i < 5; i++) {
+      RotationMotion.Shot item = landscape
+          ? RotationMotion.shot((View) chromeSideIcons[i].getParent(), null)
+          : RotationMotion.shot(chromeBar, tabs[i]);
+      if (item == null) return null;
+      shots.put("nav" + i, item);
+    }
+    return shots;
+  }
+
+  private RadioButton dataTab() {
+    return (RadioButton) ((ViewGroup) rideTab.getParent()).getChildAt(1);
+  }
+
+  private void taggedParts(View view, String prefix, java.util.Map<String, RotationMotion.Shot> out) {
+    Object tag = view.getTag(com.facebook.react.R.id.view_tag_native_id);
+    if (tag instanceof String && ((String) tag).startsWith(prefix)) {
+      RotationMotion.Shot shot = RotationMotion.shot(view, null);
+      if (shot != null) out.put(((String) tag).substring(prefix.length()), shot);
+    } else if (view instanceof ViewGroup && view.getVisibility() == View.VISIBLE) {
+      ViewGroup group = (ViewGroup) view;
+      for (int i = 0; i < group.getChildCount(); i++) taggedParts(group.getChildAt(i), prefix, out);
+    }
+  }
+
   @Override public void onConfigurationChanged(android.content.res.Configuration configuration) {
     super.onConfigurationChanged(configuration);
+    // React works on its own thread: give it the new orientation before the native work starts.
+    if (gauge != null && gauge.includesReadouts()) gauge.refresh();
+    boolean wide = configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE;
+    boolean turned = rotationMotion != null && chromeChanges && wide != chromeLandscape && !isInMultiWindowMode();
+    if (turned) {
+      int rotation = displayRotation();
+      rotationMotion.begin(chromeLandscape, (rotation - shownRotation + 4) % 4, RideTheme.back(this),
+          String.valueOf(pages.getDisplayedChild()));
+      shownRotation = rotation;
+    }
     if (RideReact.REACT_UI) applyTheme();
     else if (RideTheme.light(this) != shownLight) recreate();
+    if (chromeChanges) {
+      applyChrome(configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE, true);
+    }
+    if (navigationPage != null) navigationPage.applyOrientation(RideReact.REACT_UI
+        && configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE);
+    if (turned) rotationMotion.settle(wide);
+  }
+
+  private void ensureTab(int page) {
+    if (page == 2 && rideTools == null) {
+      rideTools = new RideTools(this, SecurePrefs.ride(this));
+      pages.removeViewAt(2);
+      pages.addView(rideTools, 2, new FrameLayout.LayoutParams(-1, -1));
+      rideTools.setBackgroundColor(BACK);
+    } else if (page == 3 && navigationPage == null) {
+      navigationPage = new NavigationPage(this, this::openLocalAudio);
+      pages.removeViewAt(3);
+      pages.addView(navigationPage, 3, new FrameLayout.LayoutParams(-1, -1));
+      // NavigationPage's own constructor already applies the current orientation.
+      navigationPage.applyTheme();
+    } else if (page == 4 && rideSettings == null) {
+      rideSettings = new RideSettings(this, this::replayTutorial);
+      pages.removeViewAt(4);
+      pages.addView(rideSettings, 4, new FrameLayout.LayoutParams(-1, -1));
+      rideSettings.applyTheme(this);
+    }
   }
 
   private void showTab(int page) {
+    ensureTab(page);
     boolean navigation = page != 0;
     boolean changed = pages.getDisplayedChild() != page;
     pages.setDisplayedChild(page);
-    rideTools.setActive(page == 2);
-    navigationPage.setActive(page == 3);
+    if (rideTools != null) rideTools.setActive(page == 2);
+    if (navigationPage != null) navigationPage.setActive(page == 3);
     rideIcon.setIconColor(navigation ? MUTED : MINT);
     rideDataIcon.setIconColor(page == 1 ? MINT : MUTED);
     if (changed && page == 1) {

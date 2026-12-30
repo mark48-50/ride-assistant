@@ -26,6 +26,8 @@ final class TripStreetMap extends WebView {
 
     TripStreetMap(Context context, RideRouteView.Prepared route, double average) {
         super(context);
+        // Dark until the tiles arrive, instead of a white flash.
+        setBackgroundColor(RideTheme.color(context, "card"));
         setContentDescription("OpenStreetMap street map of the saved ride. Pinch to zoom and drag to explore. "
                 + "Turquoise marks the start, red marks the end, amber marks below-average speed.");
         WebSettings settings = getSettings();

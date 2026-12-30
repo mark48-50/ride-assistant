@@ -1,9 +1,10 @@
 import React, {useEffect, useRef, useState} from 'react';
-import {AccessibilityInfo, Animated, Easing, FlatList, I18nManager, Modal, NativeModules, Pressable, Text, View} from 'react-native';
+import {AccessibilityInfo, Animated, Easing, FlatList, I18nManager, Modal, NativeModules, Pressable, Text, View, useWindowDimensions, requireNativeComponent} from 'react-native';
 import {themed, useColors} from './theme';
 import LottieIcon from './LottieIcon';
 
 const action = name => NativeModules.RideControls.action(name);
+const RideRoutePreview = requireNativeComponent('RideRoutePreview');
 
 function Metric({name, value, accent}) {
   const styles = use_styles();
@@ -14,15 +15,82 @@ function Metric({name, value, accent}) {
 }
 
 export function RideData({rides = [], metrics = {}, historyError = false, light = false}) {
+  const {width, height} = useWindowDimensions();
+  const landscape = width > height;
   const c = useColors();
   const ripple = {color: c.rippleRow};
   const styles = use_styles();
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleteError, setDeleteError] = useState('');
+  const [selectedRide, setSelectedRide] = useState(null);
   const deleteRides = async () => {
     try { await NativeModules.RideControls.deleteRideData(); setConfirmDelete(false); setDeleteError(''); }
     catch (error) { setDeleteError(error.message || 'Could not delete saved rides.'); }
   };
+  if (landscape) {
+    const selected = rides.find(ride => ride.id === selectedRide) || rides[0];
+    return <View style={{flex: 1, padding: 10, gap: 8}}>
+      <View style={[styles.summary, {flexDirection: 'row', minHeight: 58, paddingVertical: 6}]}>
+        <Metric name="Total Distance" value={metrics.total || '0.00 km'} accent={c.accent} />
+        <Metric name="Total Trips" value={String(metrics.trips || 0)} accent={c.accent} />
+        <Pressable accessibilityRole="button" accessibilityLabel="Ride Data settings"
+          onPress={() => action('data:settings')} style={styles.back}>
+          <LottieIcon name="SETTINGS_LOOP" size={25} />
+        </Pressable>
+      </View>
+      <View style={{flex: 1, flexDirection: 'row', gap: 8, minHeight: 0}}>
+        <View style={[styles.summary, {flex: 1, padding: 8, minWidth: 0}]}>
+          <Text style={styles.heading}>Ride History ({rides.length})</Text>
+          <FlatList data={rides} keyExtractor={ride => ride.id}
+            ListEmptyComponent={<Text style={styles.muted}>{historyError ? 'Ride history is unavailable.' : 'No rides yet'}</Text>}
+            renderItem={({item}) => <Pressable accessibilityRole="button"
+              accessibilityLabel={`View ${item.title} details`}
+              onPress={() => setSelectedRide(item.id)}
+              style={[styles.ride, {marginBottom: 5, minHeight: 54, padding: 8,
+                borderWidth: item.id === selected?.id ? 1 : 0, borderColor: c.accent}]}>
+              <View style={styles.rowCopy}><Text style={styles.heading}>{item.title}</Text><Text style={styles.muted}>{item.date}</Text></View>
+              <Text style={styles.rideDistance}>{item.distance}</Text>
+              <Pressable accessibilityRole="button" accessibilityLabel={`Open ${item.title} full details`}
+                onPress={() => action(`history:${item.id}`)}><LottieIcon name="RIDE_DETAILS" size={25} /></Pressable>
+            </Pressable>} />
+          {rides.length > 0 && <Pressable accessibilityRole="button" onPress={() => setConfirmDelete(true)}
+            style={styles.deleteButton}><Text style={styles.deleteText}>Delete all ride data</Text></Pressable>}
+        </View>
+        <View style={[styles.summary, {flex: 1.4, padding: 10, minWidth: 0, gap: 7}]}>
+          <View style={[styles.row, {justifyContent: 'space-between'}]}>
+            <Text style={styles.heading}>{selected ? selected.title : 'Ride Details'}</Text>
+            {selected && <Text style={styles.muted}>{selected.date}</Text>}
+          </View>
+          <View style={[styles.summary, {flex: 1, minHeight: 0, justifyContent: 'center', alignItems: 'center', padding: 3, overflow: 'hidden'}]}>
+            {selected ? <RideRoutePreview rideId={selected.id} style={{width: '100%', height: '100%'}} />
+              : <><LottieIcon name="GPS" size={38} color={c.accent} />
+                <Text style={styles.muted}>No route to display yet</Text></>}
+          </View>
+          <View style={styles.row}>
+            <Metric name="Distance" value={selected?.distance || '—'} />
+            <Metric name="Duration" value={selected?.duration || '—'} />
+            <Metric name="Avg speed" value={selected?.average || '—'} />
+            <Metric name="Top speed" value={selected?.highest || '—'} />
+          </View>
+          <View style={styles.row}>
+            <Metric name="Petrol (est.)" value={selected?.fuel || '—'} />
+            <Metric name="Est. cost" value={selected?.cost || '—'} />
+          </View>
+        </View>
+      </View>
+      <Modal visible={confirmDelete} transparent animationType="fade" onRequestClose={() => setConfirmDelete(false)}>
+        <View style={styles.modalBackdrop}><View style={styles.dialog}>
+          <Text accessibilityRole="header" style={styles.heading}>Delete all ride data?</Text>
+          <Text style={styles.muted}>This removes saved rides, routes and ride-based fuel learning. It keeps your current tank estimate. This cannot be undone.</Text>
+          {!!deleteError && <Text style={styles.deleteText}>{deleteError}</Text>}
+          <Pressable accessibilityRole="button" onPress={deleteRides} style={[styles.dialogButton, styles.dangerButton]}>
+            <Text style={styles.dangerText}>Delete all ride data</Text></Pressable>
+          <Pressable accessibilityRole="button" onPress={() => setConfirmDelete(false)} style={styles.dialogButton}>
+            <Text style={styles.heading}>Keep my rides</Text></Pressable>
+        </View></View>
+      </Modal>
+    </View>;
+  }
   return <FlatList data={rides} keyExtractor={ride => ride.id}
     contentContainerStyle={styles.data}
     ListHeaderComponent={<View style={styles.intro}>

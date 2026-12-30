@@ -46,8 +46,6 @@ final class RideSetup {
                 new String[]{Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION}, 6));
         locationSetting = sheet.button("Turn on Location", false, this::openLocationSettings);
         wifiSetting = sheet.button("Turn on Wi-Fi", false, this::openWifiSettings);
-        devices = sheet.button("Allow nearby devices", false, () -> activity.requestPermissions(
-                new String[]{Manifest.permission.BLUETOOTH_CONNECT}, 5));
         sheet.button("Done", true, this::close);
         refresh();
         sheet.show();
@@ -56,7 +54,6 @@ final class RideSetup {
     void refresh() {
         if (sheet == null) return;
         mark(location, missingLocation(), "Allow precise location", "Precise location enabled");
-        mark(devices, missingDevices(), "Allow nearby devices", "Nearby devices enabled");
         mark(notifications, missingNotifications(), "Allow notifications", "Notifications enabled");
         mark(music, !musicAccess(), "Enable music access", "Music access enabled");
         mark(locationSetting, !locationEnabled(), "Turn on Location", "Location is on");
@@ -95,11 +92,6 @@ final class RideSetup {
 
     private boolean missingLocation() {
         return activity.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED;
-    }
-
-    private boolean missingDevices() {
-        return Build.VERSION.SDK_INT >= 31
-                && activity.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED;
     }
 
     private boolean missingNotifications() {

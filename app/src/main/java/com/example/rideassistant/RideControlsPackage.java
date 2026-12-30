@@ -21,16 +21,18 @@ final class RideControlsPackage implements ReactPackage, ViewManagerOnDemandReac
     }
 
     @Override public List<ViewManager> createViewManagers(ReactApplicationContext context) {
-        return java.util.Arrays.asList(new RideSpeedGaugeManager(), new RideLottieIconManager());
+        return java.util.Arrays.asList(new RideSpeedGaugeManager(), new RideLottieIconManager(),
+                new RideRoutePreviewManager());
     }
 
     @Override public java.util.Collection<String> getViewManagerNames(ReactApplicationContext context) {
-        return java.util.Arrays.asList("RideSpeedGauge", "RideLottieIcon");
+        return java.util.Arrays.asList("RideSpeedGauge", "RideLottieIcon", "RideRoutePreview");
     }
 
     @Override public ViewManager createViewManager(ReactApplicationContext context, String name) {
         if ("RideSpeedGauge".equals(name)) return new RideSpeedGaugeManager();
         if ("RideLottieIcon".equals(name)) return new RideLottieIconManager();
+        if ("RideRoutePreview".equals(name)) return new RideRoutePreviewManager();
         return null;
     }
 

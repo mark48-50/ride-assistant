@@ -31,16 +31,15 @@ final class SpeedGauge extends View {
     private final Picture face = new Picture();
     private ValueAnimator startup;
     private final DialMotion motion = new DialMotion();
-    private final DialMotion digitMotion = new DialMotion();
+    static volatile long screenDelayMs = -1;
+    private long shownFixAt;
     private long lastFix = -1;
     private long fixIntervalMs = 1000;
     private boolean tracking;
     private ValueAnimator rangeMotion;
     private int max = LOW_MAX;
     private float needleScale = LOW_MAX;
-    private float displayed, displayedDigits, speed, forecast;
-    private float brakingStrength;
-    private long forecastUntil;
+    private float displayed, displayedDigits, speed;
 
     SpeedGauge(Context context, int range) {
         super(context);
@@ -79,10 +78,7 @@ final class SpeedGauge extends View {
             lastFix = -1;
             fixIntervalMs = 1000;
             speed = 0;
-            brakingStrength = 0;
-            forecastUntil = 0;
             motion.clear();
-            digitMotion.clear();
             stopTracking();
             if (hadReading && (startup == null || !startup.isRunning())) {
                 needleTrail.reset();
@@ -97,10 +93,9 @@ final class SpeedGauge extends View {
             fixIntervalMs = (fixIntervalMs * 2 + interval) / 3;
         }
         lastFix = fixTime;
+        shownFixAt = android.os.SystemClock.elapsedRealtime();
+        android.util.Log.d("RideTrace", "gauge speed=" + value + " fix=" + fixTime + " t=" + shownFixAt);
         float next = Math.max(0, value);
-        brakingStrength = SpeedForecast.brakingStrength(speed, next, interval);
-        forecast = SpeedForecast.target(speed, next, interval);
-        forecastUntil = forecast == next ? 0 : fixTime + Math.min(1600, Math.max(700, fixIntervalMs + 200));
         speed = next;
         setContentDescription("Speedometer, " + Math.round(speed) + " kilometers per hour");
         if (startup != null && startup.isRunning()) {
@@ -118,10 +113,9 @@ final class SpeedGauge extends View {
             return;
         }
         long now = android.os.SystemClock.elapsedRealtime();
-        motion.retarget(now < forecastUntil ? forecast : speed, now, displayed, fixIntervalMs, brakingStrength);
-        digitMotion.retarget(speed, now, displayedDigits, fixIntervalMs, brakingStrength);
+        motion.retarget(speed, now, displayed, fixIntervalMs);
         if (tracking) return;
-        if (!motion.hasPending(now) && !digitMotion.hasPending(now) && now >= forecastUntil) return;
+        if (!motion.hasPending(now)) return;
         tracking = true;
         postOnAnimation(trackFrame);
     }
@@ -134,14 +128,14 @@ final class SpeedGauge extends View {
     private final Runnable trackFrame = new Runnable() {
         @Override public void run() {
             long now = android.os.SystemClock.elapsedRealtime();
-            if (forecastUntil != 0 && now >= forecastUntil) {
-                forecastUntil = 0;
-                motion.retarget(speed, now, displayed, fixIntervalMs);
-            }
-            displayed = motion.speedAt(now);
-            displayedDigits = digitMotion.speedAt(now);
+            // The needle and the number are always the same value.
+            displayed = displayedDigits = motion.speedAt(now);
             invalidate();
-            if (!motion.hasPending(now) && !digitMotion.hasPending(now) && forecastUntil == 0) tracking = false;
+            if (!motion.hasPending(now)) {
+                tracking = false;
+                if (shownFixAt > 0) screenDelayMs = now - shownFixAt;
+                android.util.Log.d("RideTrace", "settled speed=" + speed + " t=" + now);
+            }
             else postOnAnimation(this);
         }
     };
@@ -149,8 +143,6 @@ final class SpeedGauge extends View {
     void sweep() {
         stopTracking();
         motion.clear();
-        digitMotion.clear();
-        forecastUntil = 0;
         if (startup != null) startup.cancel();
         needleTrail.reset();
         render(0);
@@ -384,13 +376,13 @@ final class SpeedGauge extends View {
         if (blinking) postInvalidateDelayed(250 - elapsed % 250);
     }
     private static float orangeStart(float scale) {
-        return scale <= DialRange.MID ? 30 + (scale - LOW_MAX) * 25 / 30
-                : 55 + (scale - DialRange.MID) * 20 / 30;
+        return scale <= DialRange.MID ? 25 + (scale - LOW_MAX) * 15 / 20
+                : 40 + (scale - DialRange.MID) * 35 / 50;
     }
 
     private static float redStart(float scale) {
-        return scale <= DialRange.MID ? 45 + (scale - LOW_MAX) * 25 / 30
-                : 70 + (scale - DialRange.MID) * 25 / 30;
+        return scale <= DialRange.MID ? 40 + (scale - LOW_MAX) * 15 / 20
+                : 55 + (scale - DialRange.MID) * 40 / 50;
     }
     private static int withOpacity(int color, float opacity) {
         return (color & 0x00ffffff) | (Math.round(opacity * 255) << 24);

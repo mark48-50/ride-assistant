@@ -16,15 +16,23 @@ final class GpsMode {
 
     static int interval(int mode) { return INTERVALS[mode]; }
 
+    static String about(int mode) {
+        return mode == 0 ? "Asks for 1 fix a second. Uses the least battery."
+                : mode == 1 ? "Asks for 2 fixes a second. The default for riding."
+                : "Asks for 10 fixes a second. The phone's GPS chip may deliver far fewer.";
+    }
+
     static final class Meter {
         private final ArrayDeque<Long> raw = new ArrayDeque<>();
         private final ArrayDeque<Long> accepted = new ArrayDeque<>();
         Location latest;
-        void reset() { raw.clear(); accepted.clear(); latest = null; }
+        long deliveryMs = -1;
+        void reset() { raw.clear(); accepted.clear(); latest = null; deliveryMs = -1; }
         void add(Location fix, boolean usable) {
             long ms = fix.getElapsedRealtimeNanos() / 1000000L;
             if (latest != null && ms <= latest.getElapsedRealtimeNanos() / 1000000L) return;
             latest = fix;
+            deliveryMs = SystemClock.elapsedRealtime() - ms;
             raw.add(ms);
             if (usable) accepted.add(ms);
             trim(raw);

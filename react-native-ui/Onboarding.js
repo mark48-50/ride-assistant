@@ -10,7 +10,6 @@ const steps = [
   ['fuel', 'Watch your petrol', 'See litres left, remaining range and the tank bar. It warns you when a refill is due.'],
   ['fuel', 'Log a refill', 'Choose Amount or Litres. Select Filled to the top when the tank is full; two measured fills can teach mileage.'],
   ['music', 'Music controls', 'See the current song, choose a player, and use previous, play or pause and next.'],
-  ['earbuds', 'Control your earbuds', 'With compatible earbuds connected, choose ANC, Normal or Transparency, or turn on Auto.'],
   ['tabs', 'Your rides and settings', 'Ride Data shows saved rides and their routes. Settings holds the bike and display choices.'],
 ];
 
@@ -109,7 +108,7 @@ function Tutorial({refs, onDone, onDemo}) {
       : index === 1 ? [[350, {speed: 24}], [900, {speed: 42}], [1450, {speed: 56}],
         [2000, {speed: 30}], [2550, {speed: 0}], [3100, null]]
       : index === 4 ? [[0, {music: true}]]
-      : index === 5 ? [[800, {mode: 2}], [1700, {mode: 8}], [2600, {mode: 1}], [3100, null]] : [];
+      : [];
     sequence.forEach(([delay, state]) => timers.push(setTimeout(() => onDemo(state), delay)));
     const background = AppState.addEventListener('change', state => { if (state !== 'active') onDemo(null); });
     return () => { timers.forEach(clearTimeout); background.remove(); onDemo(null); };

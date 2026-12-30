@@ -1,6 +1,6 @@
 # Ride Assistant first-party code notice
 
-Copyright © 2026 Ride Assistant contributors. All rights reserved for the
+Copyright © 2026 Harish Sontakke. All rights reserved for the
 first-party application code and artwork, except where a separate license
 explicitly applies. Bundled third-party libraries, map data, and Lucide icons
 retain their own licenses.

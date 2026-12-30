@@ -1,6 +1,7 @@
 package com.example.rideassistant;
 
 import android.app.Activity;
+import android.content.SharedPreferences;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.view.Gravity;
@@ -18,20 +19,36 @@ final class RideSettings extends FrameLayout {
     void applyTheme(Activity activity) {
         setBackgroundColor(RideTheme.back(activity));
         if (react == null) return;
-        Bundle props = new Bundle();
-        props.putInt("theme", RideTheme.selected(activity));
-        react.setAppProperties(props);
+        react.setAppProperties(props(activity));
     }
+
+    private static Bundle props(Activity activity) {
+        Bundle props = new Bundle();
+        props.putBoolean("light", RideTheme.light(activity));
+        props.putInt("theme", RideTheme.selected(activity));
+        props.putInt("gpsMode", GpsMode.selected(SecurePrefs.ride(activity)));
+        props.putBoolean("riding", SpeedService.hasRunningSession());
+        SharedPreferences prefs = SecurePrefs.ride(activity);
+        Bundle mileage = new Bundle();
+        mileage.putBoolean("active", prefs.getBoolean(MileageTest.ACTIVE, false));
+        mileage.putDouble("km", prefs.getFloat(MileageTest.KM, 0));
+        mileage.putString("method", prefs.getString(MileageTest.METHOD, "approx"));
+        mileage.putDouble("startLitres", prefs.getFloat(MileageTest.START_LITRES, 0));
+        mileage.putString("result", prefs.getString(MileageTest.RESULT, ""));
+        mileage.putString("error", mileageError);
+        props.putBundle("mileage", mileage);
+        return props;
+    }
+
+    /** Why the last mileage entry was refused; cleared by the next accepted command. */
+    static String mileageError = "";
 
     RideSettings(Activity activity, Runnable replayTutorial) {
         super(activity);
         int ink = RideTheme.ink(activity), muted = RideTheme.muted(activity);
         setBackgroundColor(RideTheme.back(activity));
         if (RideReact.REACT_UI) {
-            Bundle props = new Bundle();
-            props.putBoolean("light", RideTheme.light(activity));
-            props.putInt("theme", RideTheme.selected(activity));
-            react = RideReact.of(activity).mount("RideSettings", props);
+            react = RideReact.of(activity).mount("RideSettings", props(activity));
             if (react != null) {
                 addView(react, new FrameLayout.LayoutParams(-1, -1));
                 return;

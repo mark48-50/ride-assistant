@@ -1,31 +1,36 @@
 import React, {useState} from 'react';
 import {Image, NativeModules, Pressable, Text, View} from 'react-native';
-import Svg, {Circle} from 'react-native-svg';
+import Svg, {Circle, Path} from 'react-native-svg';
 import {themed, useColors} from './theme';
 import LottieIcon from './LottieIcon';
 
 const command = name => NativeModules.RideControls.action(`music:${name}`);
 
-function Control({label, icon, enabled, onPress, outline = 0, compact = false}) {
+function Control({label, icon, enabled, onPress, outline = 0, compact = false, micro = false}) {
   const c = useColors();
   const MINT = c.mint;
   const styles = use_styles();
   const circumference = 2 * Math.PI * 23;
   return <Pressable accessibilityRole="button" accessibilityLabel={label}
     accessibilityState={{disabled: !enabled}} disabled={!enabled} onPress={onPress}
-    style={[styles.control, compact && styles.compactControl, !enabled && styles.disabled]}>
-    {outline > 0 ? <Svg pointerEvents="none" width={54} height={54} style={styles.outline}>
+    style={({pressed}) => [styles.control, compact && styles.compactControl, micro && styles.microControl,
+      (label === 'Play' || label === 'Pause') && {backgroundColor: MINT, borderColor: MINT},
+      !enabled && styles.disabled, pressed && {opacity: 0.6, transform: [{scale: 0.94}]}]}>
+    {outline > 0 && !micro ? <Svg pointerEvents="none" width={54} height={54} style={styles.outline}>
       <Circle cx={27} cy={27} r={23} stroke={c.coverLine} strokeWidth={3} fill="none" />
       <Circle cx={27} cy={27} r={23} stroke={MINT} strokeWidth={3} fill="none"
         strokeDasharray={`${circumference * outline},${circumference}`}
         rotation={-90} origin="27,27" />
     </Svg> : null}
-    <LottieIcon name={icon} size={label === 'Play' || label === 'Pause' ? 27 : 24}
-      color={label === 'Play' || label === 'Pause' ? c.mint : c.ink} />
+    {label === 'Play' || label === 'Pause'
+      ? <Svg width={micro ? 14 : 22} height={micro ? 14 : 22} viewBox="0 0 24 24">
+        <Path d={label === 'Play' ? 'M7 4L20 12L7 20Z' : 'M6 4h4v16H6zM14 4h4v16h-4z'} fill={c.onAccent} />
+      </Svg>
+      : <LottieIcon name={icon} size={micro ? 18 : 24} color={c.ink} />}
   </Pressable>;
 }
 
-export default function NowPlayingCard({music = {}, compact = false}) {
+export default function NowPlayingCard({music = {}, compact = false, micro = false}) {
   const styles = use_styles();
   const [width, setWidth] = useState(1);
   const [scrub, setScrub] = useState(null);
@@ -36,13 +41,27 @@ export default function NowPlayingCard({music = {}, compact = false}) {
     setScrub(null);
     NativeModules.RideControls.seekMusic(ratio);
   };
+  if (micro) {
+    // A single-row control for a very tight height budget (landscape's right-hand column):
+    // just enough to see what's playing and hit play/pause, no cover art, no scrub bar.
+    return <View style={[styles.microCard, !music.enabled && styles.disabled]}>
+      <LottieIcon name="EARBUDS" size={16} />
+      <Text numberOfLines={1} ellipsizeMode="tail" style={styles.microTitle}>
+        {music.enabled ? (music.title || 'Music') : 'Connect earbuds'}
+      </Text>
+      <Control label={music.playing ? 'Pause' : 'Play'} icon={music.playing ? 'PAUSE_LOOP' : 'PLAY_LOOP'}
+        enabled={music.enabled && music.playAvailable} onPress={() => command('play')} compact micro />
+    </View>;
+  }
   return <View style={[styles.card, compact && styles.compactCard, !music.enabled && styles.disabled]}>
     <View style={styles.track}>
       {music.artwork ? <Image style={[styles.cover, compact && styles.compactCover]} source={{uri: music.artwork}} />
         : <View style={[styles.cover, compact && styles.compactCover, styles.placeholder]}>
           <LottieIcon name="EARBUDS" size={26} /></View>}
       <View style={styles.metadata}>
-        <Text style={styles.heading}>{music.enabled ? 'Now playing' : 'Connect earbuds for music controls'}</Text>
+        {compact && music.enabled && music.accessNeeded
+          ? <Text accessibilityRole="button" onPress={() => command('access')} style={styles.heading}>Enable music access ›</Text>
+          : <Text numberOfLines={1} style={styles.heading}>{music.enabled ? 'Now playing' : 'Connect earbuds for music controls'}</Text>}
         <Text numberOfLines={1} style={styles.title}>{music.title || 'Music'}</Text>
         {!compact && <Text numberOfLines={1} style={styles.artist}>{music.artist || ' '}</Text>}
       </View>
@@ -51,7 +70,7 @@ export default function NowPlayingCard({music = {}, compact = false}) {
         <Text numberOfLines={1} style={styles.sourceText}>{music.source || 'Choose player'}</Text>
       </Pressable>}
     </View>
-    {music.accessNeeded ? <Pressable accessibilityRole="button" disabled={!music.enabled}
+    {music.accessNeeded && !compact ? <Pressable accessibilityRole="button" disabled={!music.enabled}
       onPress={() => command('access')} style={styles.access}>
       <Text style={styles.sourceText}>Enable music access</Text>
     </Pressable> : null}
@@ -102,6 +121,9 @@ const use_styles = themed(c => ({
   compactTransport: {height: 52, justifyContent: 'space-between', gap: 0},
   control: {width: 54, height: 54, borderRadius: 27, backgroundColor: c.cardRaised, borderWidth: 1, borderColor: c.lineMedia, alignItems: 'center', justifyContent: 'center'},
   compactControl: {width: 48, height: 48, borderRadius: 24},
+  microCard: {height: 40, flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: c.panel, borderWidth: 1, borderColor: c.lineTool, borderRadius: 12, paddingHorizontal: 10},
+  microTitle: {flex: 1, color: c.ink, fontSize: 12, fontWeight: '600'},
+  microControl: {width: 28, height: 28, borderRadius: 14},
   outline: {position: 'absolute', top: 0, left: 0},
   glyph: {color: c.ink, fontSize: 17, fontWeight: '700'},
   primaryGlyph: {color: c.mint, fontSize: 23},

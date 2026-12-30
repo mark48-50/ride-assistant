@@ -235,7 +235,7 @@ final class NowPlayingCard extends LinearLayout {
     }
 
     private boolean controlsReady() {
-        return isEnabled() && T200Controller.hasHeadphoneOutput(getContext());
+        return isEnabled() && BudsManager.hasHeadphoneOutput(getContext());
     }
 
     void setResumeCountdown(long remainingMs) {

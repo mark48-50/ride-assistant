@@ -106,7 +106,7 @@ final class RideNotification {
                 .setShowWhen(timerRunning);
         if (timerRunning) notice.setWhen(System.currentTimeMillis() - elapsed).setUsesChronometer(true);
         if (Build.VERSION.SDK_INT >= 31) notice.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE);
-        if (player != null && T200Controller.hasHeadphoneOutput(context)) {
+        if (player != null && BudsManager.hasHeadphoneOutput(context)) {
             MediaMetadata metadata = player.getMetadata();
             MediaDescription track = metadata == null ? null : metadata.getDescription();
             if (track != null && !TextUtils.isEmpty(track.getTitle())) {
@@ -123,11 +123,8 @@ final class RideNotification {
     }
 
     private String earbudStatus() {
-        String name = T200Controller.connectedAudioName(context);
-        if (!T200Controller.isConnected(context)) return name.isEmpty() ? "No earbuds connected" : name;
-        int mode = stats.getInt("buds_mode", 0);
-        return name + (mode == 8 ? " · ANC" : mode == 1 ? " · Normal"
-                : mode == 2 ? " · Transparency" : "");
+        String name = BudsManager.connectedAudioName(context);
+        return name.isEmpty() ? "No earbuds connected" : name;
     }
 
     private void addMediaActions(Notification.Builder notice, PlaybackState state) {

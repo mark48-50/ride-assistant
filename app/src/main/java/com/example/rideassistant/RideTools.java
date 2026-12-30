@@ -192,6 +192,9 @@ final class RideTools extends FrameLayout {
             if (fix.hasSpeedAccuracy()) details += String.format(Locale.getDefault(),
                     "\nSpeed accuracy: ±%.1f km/h", fix.getSpeedAccuracyMetersPerSecond() * 3.6);
         }
+        if (meter.deliveryMs >= 0) details += "\nGPS to app: " + meter.deliveryMs + " ms";
+        if (SpeedGauge.screenDelayMs >= 0) details += "\nApp to dial settled: " + SpeedGauge.screenDelayMs + " ms";
+        details += "\n" + GpsMode.about(selected);
         if (!details.contentEquals(diagnostics.getText())) diagnostics.setText(details);
         if (diagnosticsTile != null && !state.contentEquals(diagnosticsTile.getText())) diagnosticsTile.setText(state);
         if (diagnosticsDialogText != null && !details.contentEquals(diagnosticsDialogText.getText())) {

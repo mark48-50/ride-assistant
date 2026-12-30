@@ -25,6 +25,8 @@ final class NavigationPage extends LinearLayout {
     private final Handler main = new Handler(Looper.getMainLooper());
     private final TextView heading, instruction;
     private final NavigationMetrics metrics;
+    private final NavigationMetrics landscapeMetrics;
+    private LinearLayout landscapeBar;
     private final Button change, action, mute, recenter;
     private com.facebook.react.ReactRootView reactHeader, reactButton;
     private com.facebook.react.ReactRootView reactMapButtons, reactMusic;
@@ -32,10 +34,17 @@ final class NavigationPage extends LinearLayout {
     private final FrameLayout dashboardSlot;
     private final LinearLayout dashboard;
     private final LinearLayout tripColumn;
+    private final FrameLayout distanceRow;
+    private final LinearLayout rail;
     private final NowPlayingCard music;
     private final android.view.View musicHost;
     private final LinearLayout.LayoutParams tripWidth;
     private final SharedPreferences rideStats;
+    private final LinearLayout panel;
+    private final FrameLayout canvas;
+    private final android.view.View mapSkeleton;
+    private final LinearLayout controls;
+    private Boolean navLandscape;
     private ValueAnimator dashboardAnimation;
     private NavigationRoute.Destination destination;
     private NavigationRoute preview, drawnRoute;
@@ -62,6 +71,7 @@ final class NavigationPage extends LinearLayout {
         @Override public void run() {
             if (!visible) return;
             update();
+            keepMapPicture();
             main.postDelayed(this, 650);
         }
     };
@@ -74,7 +84,7 @@ final class NavigationPage extends LinearLayout {
         setOrientation(VERTICAL);
         setPadding(dp(8), dp(8), dp(8), dp(4));
         setBackgroundColor(RideTheme.color(activity, "bg"));
-        LinearLayout panel = new LinearLayout(activity);
+        panel = new LinearLayout(activity);
         panel.setOrientation(VERTICAL);
         panel.setPadding(dp(12), dp(8), dp(12), dp(8));
         panel.setBackground(surface(0xff142527, 0xff355357));
@@ -88,10 +98,7 @@ final class NavigationPage extends LinearLayout {
         change = button("Set destination", false, this::editDestination);
         panel.addView(change, new LayoutParams(-1, dp(48)));
 
-        FrameLayout canvas = new FrameLayout(activity);
-        LayoutParams canvasSize = new LayoutParams(-1, 0, 1);
-        canvasSize.topMargin = dp(6);
-        addView(canvas, canvasSize);
+        canvas = new FrameLayout(activity);
         map = new WebView(activity);
         canvas.setBackground(card());
         canvas.setClipToOutline(true);
@@ -109,6 +116,7 @@ final class NavigationPage extends LinearLayout {
                 ready = true;
                 js("setRideTheme(" + RideTheme.light(activity) + ")");
                 update();
+                Skeleton.dismiss(mapSkeleton);
             }
         });
         map.setWebChromeClient(new WebChromeClient() {
@@ -124,25 +132,23 @@ final class NavigationPage extends LinearLayout {
             return false;
         });
         canvas.addView(map, new FrameLayout.LayoutParams(-1, -1));
+        // The map's WebView takes a visible beat to load its page and first tiles; cover that
+        // gap with an instant native placeholder instead of a blank/white rectangle.
+        mapSkeleton = Skeleton.shimmer(activity);
+        canvas.addView(mapSkeleton, new FrameLayout.LayoutParams(-1, -1));
+        postDelayed(() -> Skeleton.dismiss(mapSkeleton), 1200);
         themed.add(() -> {
             setBackgroundColor(RideTheme.color(activity, "bg"));
             canvas.setBackground(card());
             map.setBackgroundColor(RideTheme.color(activity, "card"));
             js("setRideTheme(" + RideTheme.light(activity) + ")");
         });
-        FrameLayout.LayoutParams guidance = new FrameLayout.LayoutParams(-1, -2, Gravity.TOP);
-        guidance.setMargins(dp(8), dp(8), dp(8), 0);
-        canvas.addView(panel, guidance);
         if (RideReact.REACT_UI) {
             reactHeader = RideReact.of(activity).mount("RideNavigationHeader", new Bundle());
-            if (reactHeader != null) {
-                panel.setVisibility(GONE);
-                FrameLayout.LayoutParams top = new FrameLayout.LayoutParams(-1, -2, Gravity.TOP);
-                canvas.addView(reactHeader, top);
-            }
+            if (reactHeader != null) panel.setVisibility(GONE);
         }
 
-        LinearLayout controls = new LinearLayout(activity);
+        controls = new LinearLayout(activity);
         controls.setOrientation(VERTICAL);
         mute = button("Mute voice", false, () -> {
             if (NavigationService.active != null) NavigationService.active.toggleMute();
@@ -155,26 +161,18 @@ final class NavigationPage extends LinearLayout {
             update();
         });
         controls.addView(mute, new LayoutParams(-1, dp(48)));
-        controls.addView(recenter, new LayoutParams(-1, dp(48)));
-        FrameLayout.LayoutParams placement = new FrameLayout.LayoutParams(dp(112), -2, Gravity.END | Gravity.BOTTOM);
-        placement.setMargins(0, 0, dp(8), dp(20));
-        canvas.addView(controls, placement);
+        LayoutParams recenterParams = new LayoutParams(-1, dp(48));
+        recenterParams.topMargin = dp(4);
+        controls.addView(recenter, recenterParams);
         if (RideReact.REACT_UI) {
             reactMapButtons = RideReact.of(activity).mount("RideNavigationMapButtons", new Bundle());
-            if (reactMapButtons != null) {
-                controls.setVisibility(GONE);
-                FrameLayout.LayoutParams overlay = new FrameLayout.LayoutParams(dp(112), dp(110),
-                        Gravity.END | Gravity.BOTTOM);
-                overlay.setMargins(0, 0, dp(8), dp(38));
-                canvas.addView(reactMapButtons, overlay);
-            }
+            if (reactMapButtons != null) controls.setVisibility(GONE);
         }
         dashboardSlot = new FrameLayout(activity);
-        addView(dashboardSlot, new LayoutParams(-1, 0));
         dashboard = new LinearLayout(activity);
         dashboard.setOrientation(VERTICAL);
         dashboardSlot.addView(dashboard, new FrameLayout.LayoutParams(-1, -2));
-        LinearLayout rail = new LinearLayout(activity);
+        rail = new LinearLayout(activity);
         rail.setOrientation(HORIZONTAL);
         addDashboardRow(rail, dp(160));
         tripColumn = new LinearLayout(activity);
@@ -183,13 +181,10 @@ final class NavigationPage extends LinearLayout {
         tripWidth.rightMargin = dp(6);
         rail.addView(tripColumn, tripWidth);
         metrics = new NavigationMetrics(activity);
-        tripColumn.addView(metrics, new LayoutParams(-1, 0, 1));
-        FrameLayout distanceRow = new FrameLayout(activity);
+        landscapeMetrics = new NavigationMetrics(activity, true);
+        distanceRow = new FrameLayout(activity);
         distanceRow.setBackground(surface(0xff142527, 0xff355357));
         metrics.attachOdometer(distanceRow);
-        LayoutParams distanceSize = new LayoutParams(-1, dp(36));
-        distanceSize.topMargin = dp(4);
-        tripColumn.addView(distanceRow, distanceSize);
         music = new NowPlayingCard(activity, browseLocalAudio, true);
         music.setBackground(surface(0xff142527, 0xff355357));
         if (RideReact.REACT_UI) {
@@ -206,16 +201,135 @@ final class NavigationPage extends LinearLayout {
         end.setBackground(surface(0xff512326, 0xffa85055));
         if (!RideReact.REACT_UI) addDashboardRow(end, dp(48));
         action = button("Start navigation", true, this::action);
-        addView(action, new LayoutParams(-1, dp(50)));
         if (RideReact.REACT_UI) {
             reactButton = RideReact.of(activity).mount("RideNavigationAction", new Bundle());
-            if (reactButton != null) {
-                action.setVisibility(GONE);
-                addView(reactButton, new LayoutParams(-1, dp(58)));
-            }
+            if (reactButton != null) action.setVisibility(GONE);
         }
+        applyOrientation(RideReact.REACT_UI
+                && activity.getResources().getConfiguration().orientation
+                == android.content.res.Configuration.ORIENTATION_LANDSCAPE);
         initMap();
         update();
+    }
+
+    // Portrait stacks the map above a destination/trip dashboard. Landscape gives the whole page to
+    // the map, with guidance and Recenter on top of it and a compact trip bar underneath.
+    // A web map cannot be redrawn into a bitmap, so keep a recent copy of what is on screen.
+    private android.graphics.Bitmap mapPicture;
+
+    private void keepMapPicture() {
+        if (android.os.Build.VERSION.SDK_INT < 26 || !RideReact.REACT_UI
+                || !canvas.isShown() || canvas.getWidth() <= 0 || ((MainActivity) activity).rotating()) return;
+        int[] at = new int[2];
+        canvas.getLocationInWindow(at);
+        android.graphics.Bitmap next = android.graphics.Bitmap.createBitmap(canvas.getWidth(), canvas.getHeight(),
+                android.graphics.Bitmap.Config.ARGB_8888);
+        try {
+            android.view.PixelCopy.request(activity.getWindow(), new android.graphics.Rect(at[0], at[1],
+                    at[0] + canvas.getWidth(), at[1] + canvas.getHeight()), next, result -> {
+                if (result == android.view.PixelCopy.SUCCESS) mapPicture = next;
+            }, main);
+        } catch (IllegalArgumentException ignored) { }
+    }
+
+    /** The pieces that travel across a rotation. */
+    void motionParts(java.util.Map<String, RotationMotion.Shot> out) {
+        boolean landscape = navLandscape != null && navLandscape;
+        RotationMotion.Shot area = RotationMotion.shot(canvas, null);
+        if (area != null && area.image != null && mapPicture != null)
+            area = new RotationMotion.Shot(mapPicture, area.x, area.y, area.w, area.h, 0);
+        if (area != null) out.put("map", area);
+        View[] views = {reactHeader != null ? reactHeader : panel, reactMapButtons != null ? reactMapButtons : controls,
+                landscape ? landscapeBar : reactButton != null ? reactButton : action};
+        String[] keys = {"header", "buttons", "action"};
+        for (int i = 0; i < views.length; i++) {
+            RotationMotion.Shot shot = RotationMotion.shot(views[i], null);
+            if (shot != null) out.put(keys[i], shot);
+        }
+    }
+
+    void applyOrientation(boolean landscape) {
+        if (navLandscape != null && navLandscape == landscape) return;
+        navLandscape = landscape;
+        detach(canvas);
+        detach(panel);
+        detach(reactHeader);
+        detach(controls);
+        detach(reactMapButtons);
+        detach(dashboardSlot);
+        detach(action);
+        detach(reactButton);
+        detach(landscapeMetrics);
+        detach(landscapeBar);
+        if (metrics.getParent() == null) tripColumn.addView(metrics, 0, new LayoutParams(-1, 0, 1));
+        if (distanceRow.getParent() == null) {
+            LayoutParams distanceSize = new LayoutParams(-1, dp(36));
+            distanceSize.topMargin = dp(4);
+            tripColumn.addView(distanceRow, distanceSize);
+        }
+        if (landscape) {
+            setOrientation(VERTICAL);
+            addView(canvas, new LayoutParams(-1, 0, 1));
+            FrameLayout.LayoutParams guidance = new FrameLayout.LayoutParams(dp(330), -2, Gravity.TOP | Gravity.START);
+            View header = reactHeader != null ? reactHeader : panel;
+            canvas.addView(header, guidance);
+            FrameLayout.LayoutParams overlay = new FrameLayout.LayoutParams(dp(132), -2, Gravity.END | Gravity.BOTTOM);
+            overlay.setMargins(0, 0, dp(8), dp(26));
+            canvas.addView(reactMapButtons != null ? reactMapButtons : controls, overlay);
+            if (landscapeBar == null) {
+                landscapeBar = new LinearLayout(activity);
+                landscapeBar.setGravity(Gravity.CENTER_VERTICAL);
+                landscapeBar.setPadding(dp(6), dp(4), dp(6), dp(4));
+                themed.add(() -> landscapeBar.setBackground(card()));
+            }
+            landscapeBar.setBackground(card());
+            landscapeBar.removeAllViews();
+            landscapeBar.addView(landscapeMetrics, new LinearLayout.LayoutParams(0, -1, 1));
+            landscapeMetrics.setVisibility(wasActive ? VISIBLE : GONE);
+            landscapeBar.addView(reactButton != null ? reactButton : action,
+                    new LinearLayout.LayoutParams(wasActive ? dp(170) : LayoutParams.MATCH_PARENT, dp(58)));
+            LayoutParams bar = new LayoutParams(-1, dp(66));
+            bar.topMargin = dp(6);
+            addView(landscapeBar, bar);
+        } else {
+            setOrientation(VERTICAL);
+            LayoutParams canvasSize = new LayoutParams(-1, 0, 1);
+            canvasSize.topMargin = dp(6);
+            addView(canvas, canvasSize);
+            FrameLayout.LayoutParams guidance = new FrameLayout.LayoutParams(-1, -2, Gravity.TOP);
+            guidance.setMargins(dp(8), dp(8), dp(8), 0);
+            canvas.addView(panel, guidance);
+            if (reactHeader != null) {
+                FrameLayout.LayoutParams top = new FrameLayout.LayoutParams(-1, -2, Gravity.TOP);
+                canvas.addView(reactHeader, top);
+            }
+            if (reactMapButtons != null) {
+                FrameLayout.LayoutParams overlay = new FrameLayout.LayoutParams(dp(112), dp(110),
+                        Gravity.END | Gravity.BOTTOM);
+                overlay.setMargins(0, 0, dp(8), dp(38));
+                canvas.addView(reactMapButtons, overlay);
+            } else {
+                FrameLayout.LayoutParams placement = new FrameLayout.LayoutParams(dp(112), -2, Gravity.END | Gravity.BOTTOM);
+                placement.setMargins(0, 0, dp(8), dp(20));
+                canvas.addView(controls, placement);
+            }
+            addView(dashboardSlot, new LayoutParams(-1, 0));
+            if (reactButton != null) addView(reactButton, new LayoutParams(-1, dp(58)));
+            else addView(action, new LayoutParams(-1, dp(50)));
+        }
+        post(() -> js("resize()"));
+        // The rebuild above leaves the dashboard at zero height; reopen it if navigation is running.
+        if (reactHeader != null) reactHeader.setVisibility(VISIBLE);
+        else panel.setVisibility(VISIBLE);
+        if (wasActive) postDelayed(() -> {
+            showDashboard(true);
+            // A re-attached React view keeps its old size until it is measured again.
+            (landscape ? landscapeMetrics : metrics).requestLayout();
+        }, 100);
+    }
+
+    private static void detach(android.view.View view) {
+        if (view != null && view.getParent() != null) ((android.view.ViewGroup) view.getParent()).removeView(view);
     }
 
     private final java.util.List<Runnable> themed = new java.util.ArrayList<>();
@@ -238,15 +352,20 @@ final class NavigationPage extends LinearLayout {
     private void showDashboard(boolean navigating) {
         if (dashboardAnimation != null) dashboardAnimation.cancel();
         action.setVisibility(navigating || reactButton != null ? GONE : VISIBLE);
-        int width = getWidth() - getPaddingLeft() - getPaddingRight();
+        boolean landscape = navLandscape != null && navLandscape;
+        View header = reactHeader != null ? reactHeader : panel;
         if (navigating) music.start(); else music.stop();
+        // Landscape has no dashboard; update() switches its trip bar on and off.
+        if (landscape) return;
+        int width = getWidth() - getPaddingLeft() - getPaddingRight();
         if (width <= 0 || !ValueAnimator.areAnimatorsEnabled()) {
             setDashboardHeight(navigating ? -2 : 0);
             return;
         }
         dashboard.measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
                 MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
-        int height = dashboard.getMeasuredHeight();
+        int measuredHeight = dashboard.getMeasuredHeight();
+        final int height = measuredHeight;
         dashboard.setLayoutParams(new FrameLayout.LayoutParams(-1, height));
         dashboardAnimation = ValueAnimator.ofInt(dashboardSlot.getHeight(), navigating ? height : 0);
         dashboardAnimation.setDuration(navigating ? 360 : 180);
@@ -289,6 +408,7 @@ final class NavigationPage extends LinearLayout {
 
     private void setDashboardHeight(int height) {
         android.view.ViewGroup.LayoutParams params = dashboardSlot.getLayoutParams();
+        if (params == null) return;
         params.height = height;
         dashboardSlot.setLayoutParams(params);
         if (height == -2) dashboard.setTranslationY(0);
@@ -296,7 +416,13 @@ final class NavigationPage extends LinearLayout {
 
     void setActive(boolean active) {
         if (visible != active) {
-            if (active) metrics.resume(activity); else metrics.pause(activity);
+            if (active) {
+                metrics.resume(activity);
+                landscapeMetrics.resume(activity);
+            } else {
+                metrics.pause(activity);
+                landscapeMetrics.pause(activity);
+            }
         }
         visible = active;
         main.removeCallbacks(tick);
@@ -317,6 +443,7 @@ final class NavigationPage extends LinearLayout {
         if (reactMapButtons != null) reactMapButtons.unmountReactApplication();
         if (reactMusic != null) reactMusic.unmountReactApplication();
         metrics.close();
+        landscapeMetrics.close();
         map.destroy();
     }
     void accept(String value) {
@@ -608,6 +735,17 @@ final class NavigationPage extends LinearLayout {
             js("m.getPane('mapPane').style.rotate='0deg';m.getPane('mapPane').style.scale='1'");
         }
         if (wasActive != (active != null)) showDashboard(active != null);
+        if (landscapeBar != null && navLandscape != null && navLandscape)
+            landscapeMetrics.setVisibility(active == null ? GONE : VISIBLE);
+        if (landscapeBar != null && navLandscape != null && navLandscape) {
+            View bottomAction = reactButton != null ? reactButton : action;
+            android.view.ViewGroup.LayoutParams size = bottomAction.getLayoutParams();
+            int wanted = active == null ? LayoutParams.MATCH_PARENT : dp(170);
+            if (size != null && size.width != wanted) {
+                size.width = wanted;
+                bottomAction.setLayoutParams(size);
+            }
+        }
         wasActive = active != null;
         boolean precise = usable(position);
         boolean upgrade = approximateAttempt && precise;
@@ -655,13 +793,15 @@ final class NavigationPage extends LinearLayout {
         if (active != null) mute.setText(active.muted ? "Unmute voice" : "Mute voice");
         if (active != null) {
             metrics.updateDistance(String.format(Locale.getDefault(), "%.2f", rideStats.getFloat("live_distance", 0)));
-            boolean earbudsConnected = T200Controller.hasHeadphoneOutput(activity);
+            boolean earbudsConnected = BudsManager.hasHeadphoneOutput(activity);
             if ((musicHost.getVisibility() == VISIBLE) != earbudsConnected) {
                 musicHost.setVisibility(earbudsConnected ? VISIBLE : GONE);
-                tripWidth.width = earbudsConnected ? 0 : LayoutParams.MATCH_PARENT;
-                tripWidth.weight = earbudsConnected ? 1 : 0;
-                tripWidth.rightMargin = earbudsConnected ? dp(6) : 0;
-                tripColumn.setLayoutParams(tripWidth);
+                if (navLandscape == null || !navLandscape) {
+                    tripWidth.width = earbudsConnected ? 0 : LayoutParams.MATCH_PARENT;
+                    tripWidth.weight = earbudsConnected ? 1 : 0;
+                    tripWidth.rightMargin = earbudsConnected ? dp(6) : 0;
+                    tripColumn.setLayoutParams(tripWidth);
+                }
                 metrics.requestLayout();
             }
             music.setMusicEnabled(earbudsConnected);
@@ -677,6 +817,11 @@ final class NavigationPage extends LinearLayout {
             String speed = usable(here) && here.hasSpeed()
                     ? Math.round(here.getSpeed() * 3.6) + " km/h" : "— km/h";
             metrics.update(calculating ? "—" : String.format(Locale.getDefault(), "%.1f km", left / 1000),
+                    calculating ? "—" : timeFormat.format(new Date(now + Math.round(seconds * 1000))),
+                    speed, timeFormat.format(new Date(now)),
+                    Math.round(rideStats.getFloat("live_top", 0)) + " km/h",
+                    calculating ? "" : Math.max(1, Math.round(seconds / 60.0)) + " min");
+            landscapeMetrics.update(calculating ? "—" : String.format(Locale.getDefault(), "%.1f km", left / 1000),
                     calculating ? "—" : timeFormat.format(new Date(now + Math.round(seconds * 1000))),
                     speed, timeFormat.format(new Date(now)),
                     Math.round(rideStats.getFloat("live_top", 0)) + " km/h",
@@ -707,6 +852,7 @@ final class NavigationPage extends LinearLayout {
             props.putString("instruction", instruction.getText().toString());
             props.putString("change", change.getText().toString());
             props.putBoolean("showChange", active == null);
+            props.putBoolean("duplicate", change.getText().toString().equals(action.getText().toString()));
             String[] labels = new String[pendingMatches.size()];
             for (int i = 0; i < labels.length; i++) labels[i] = pendingMatches.get(i).label;
             props.putStringArray("matches", labels);

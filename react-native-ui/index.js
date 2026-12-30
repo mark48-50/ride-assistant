@@ -1,6 +1,7 @@
 import React, {useEffect, useRef, useState} from 'react';
 import SpeedDial from './SpeedDial';
-import RideActions from './RideActions';
+import LandscapeDigitalSpeed from './LandscapeDigitalSpeed';
+import RideActions, {RideSliderStandalone} from './RideActions';
 import {RideData, RideDetailHeader, RideDetailFooter} from './RideData';
 import ToolsGrid from './ToolsGrid';
 import RideSettings from './Settings';
@@ -8,6 +9,7 @@ import {NavigationHeader, NavigationAction, NavigationMapButtons} from './Naviga
 import NowPlayingCard from './NowPlayingCard';
 import Sheet from './Sheet';
 import EarbudsControls from './EarbudsControls';
+import Svg, {Circle, Path} from 'react-native-svg';
 import LottieIcon from './LottieIcon';
 import Onboarding from './Onboarding';
 import {AccessibilityInfo, Animated, AppRegistry, Easing, NativeModules, Pressable, StyleSheet, Text, View} from 'react-native';
@@ -53,9 +55,17 @@ function Metric({value, label, prefix, icon, spoken}) {
   );
 }
 
-function NavigationMetrics({remaining = '—', eta = '—', speed = '—', time = '—', highest = '—', minutes = ''}) {
+function NavigationMetrics({remaining = '—', eta = '—', speed = '—', time = '—', highest = '—', minutes = '', landscape = false}) {
   const styles = use_styles();
   const arrivalSpoken = minutes ? `Arrival ${eta}, ${minutes}` : `Arrival ${eta}`;
+  if (landscape) return <View style={{flex: 1, flexDirection: 'row', alignItems: 'center'}}>
+    <BarMetric icon="route" label="Remaining" value={remaining} spoken={`Remaining ${remaining}`} />
+    <View style={styles.separator} />
+    <BarMetric icon="clock" label="ETA" value={eta} spoken={arrivalSpoken} />
+    <View style={styles.separator} />
+    <BarMetric icon="bike" label="Live speed" value={speed} spoken={`Live speed ${speed}`} />
+    <View style={[styles.separator, {marginRight: 8}]} />
+  </View>;
   return (
     <View style={styles.metrics}>
       <View style={[styles.row, styles.route]}>
@@ -70,6 +80,26 @@ function NavigationMetrics({remaining = '—', eta = '—', speed = '—', time 
       </View>
     </View>
   );
+}
+
+const BAR_ICONS = {
+  route: 'M6 21s-4-3.6-4-7a4 4 0 0 1 8 0c0 3.4-4 7-4 7zM18 11s-4-3.6-4-6a4 4 0 0 1 8 0c0 2.4-4 6-4 6zM9 20h6a3 3 0 0 0 0-6h-1',
+  clock: 'M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18zM12 7v5l3 2',
+  bike: 'M5 13a4 4 0 1 0 0 8a4 4 0 0 0 0-8zM19 13a4 4 0 1 0 0 8a4 4 0 0 0 0-8zM5 17l5-6h6l3 6M10 11L8 8h3M14 11l2-5h3',
+};
+
+function BarMetric({icon, label, value, spoken}) {
+  const c = useColors();
+  return <View accessible accessibilityLabel={spoken}
+    style={{flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10}}>
+    <Svg width={26} height={26} viewBox="0 0 24 24">
+      <Path d={BAR_ICONS[icon]} stroke={c.mint} strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" fill="none" />
+    </Svg>
+    <View style={{minWidth: 76}}>
+      <Text style={{color: c.mutedCool, fontSize: 11}}>{label}</Text>
+      <Text numberOfLines={1} style={{color: c.ink, fontSize: 18, fontWeight: '700', fontVariant: ['tabular-nums']}}>{value}</Text>
+    </View>
+  </View>;
 }
 
 function useReduceMotion() {
@@ -146,21 +176,21 @@ const tripDigit = {
   text: {height: 30, width: 14, fontSize: 22, fontFamily: 'monospace', fontWeight: '700'},
 };
 
-function RideReadouts({clock = '', status = '', distance = '0.00', highest = '0.0 km/h', animate = false, light = false}) {
+function RideReadouts({clock = '', status = '', distance = '0.00', highest = '0.0 km/h', animate = false, light = false, compact = false}) {
   const styles = use_styles();
   const c = useColors();
   const reduceMotion = useReduceMotion();
   const rolling = animate && !reduceMotion;
   return (
     <View>
-      <View style={styles.clockRow}>
+      {!compact && <View style={styles.clockRow}>
         <LottieIcon name="CLOCK" size={20} color={c.ink} />
         <Text accessibilityLabel={clock ? `Time ${clock}` : undefined} style={[styles.clockText, false]}>{clock}</Text>
         <Text accessibilityLiveRegion="polite" numberOfLines={2} style={[styles.rideStatus, !status && styles.hidden]}>
           {status || ' '}
         </Text>
-      </View>
-      <View style={styles.readoutRow}>
+      </View>}
+      <View style={[styles.readoutRow, compact && styles.readoutRowCompact]}>
         <View accessible accessibilityLabel={`Trip odometer, ${distance} kilometres`} style={styles.readoutColumn}>
           <Text style={styles.readoutLabel}>Trip odometer</Text>
           <View style={styles.tripDigits}>
@@ -190,6 +220,7 @@ const use_styles = themed(c => ({
   rideStatus: {flex: 1, color: c.muted, fontSize: 11, textAlign: 'right', paddingLeft: 6},
   hidden: {opacity: 0},
   readoutRow: {flexDirection: 'row'},
+  readoutRowCompact: {paddingTop: 4},
   readoutColumn: {flex: 1, paddingVertical: 6},
   readoutLabel: {color: c.muted, fontSize: 13},
   tripDigits: {height: 38, flexDirection: 'row', alignItems: 'center'},
@@ -224,6 +255,7 @@ const use_styles = themed(c => ({
   digitWindow: {width: 17, height: 25, borderRadius: 4, overflow: 'hidden', backgroundColor: c.press},
   digit: {height: 25, textAlign: 'center', textAlignVertical: 'center', color: c.inkSoft, fontSize: 17, fontWeight: '700', fontVariant: ['tabular-nums']},
   rideHeader: {height: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between'},
+  rideHeaderLandscape: {height: 28, justifyContent: 'flex-start'},
   rideTitle: {flexShrink: 1, color: c.inkSoft, fontSize: 27, fontWeight: '700'},
   dialSwitch: {minHeight: 48, minWidth: 48, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 8},
   dialSwitchLabel: {fontSize: 13, color: c.inkSoft},
@@ -240,39 +272,137 @@ AppRegistry.registerComponent('RideSettings', () => RideSettings);
 AppRegistry.registerComponent('RideNavigationHeader', () => NavigationHeader);
 AppRegistry.registerComponent('RideNavigationAction', () => NavigationAction);
 AppRegistry.registerComponent('RideNavigationMapButtons', () => NavigationMapButtons);
-AppRegistry.registerComponent('RideNavigationMusic', () => props => <NowPlayingCard {...props} compact />);
+AppRegistry.registerComponent('RideNavigationMusic', () => props => <NowPlayingCard {...props} micro />);
 AppRegistry.registerComponent('RideSheet', () => Sheet);
 AppRegistry.registerComponent('RideDetailHeader', () => RideDetailHeader);
 AppRegistry.registerComponent('RideDetailFooter', () => RideDetailFooter);
+// Rotating must not rebuild the screen: both layouts stay mounted and only one is shown. The hidden
+// one skips updates, then catches up with the current values in one pass when it is shown.
+const FrozenRideLayout = React.memo(RideLayout, (previous, next) => next.hidden);
+
 function RideInstrumentPanel(props) {
+  const portraitRefs = useRef({});
+  const landscapeRefs = useRef({});
+  const [demo, setDemo] = useState(null);
+  const [prepared, setPrepared] = useState(false);
+  const current = !!props.landscape;
+  useEffect(() => {
+    // Build the other orientation after the first screen is up, so startup is not slowed.
+    const timer = setTimeout(() => setPrepared(true), 1200);
+    return () => clearTimeout(timer);
+  }, []);
+  return <View style={{flex: 1}}>
+    <Onboarding refs={current ? landscapeRefs : portraitRefs} onDemo={setDemo} />
+    {[false, true].map(landscape => landscape === current || (prepared && props.bigDial)
+      ? <View key={String(landscape)} collapsable={false} style={landscape === current ? {flex: 1} : {display: 'none'}}>
+          <FrozenRideLayout {...props} hidden={landscape !== current} landscape={landscape}
+            demo={demo} spotRefs={landscape ? landscapeRefs : portraitRefs} />
+        </View>
+      : null)}
+  </View>;
+}
+
+function RideLayout({demo, spotRefs, ...props}) {
   const c = useColors();
   const styles = use_styles();
-  const spotRefs = useRef({});
-  const [demo, setDemo] = useState(null);
+  const part = name => ({nativeID: `ra:${props.landscape ? 'L' : 'P'}:${name}`, collapsable: false});
   const color = props.adaptive ? c.mint : c.mutedCool;
-  return <View style={{flex: 1}}>
-    <Onboarding refs={spotRefs} onDemo={setDemo} />
-    <View style={styles.rideHeader}>
-      <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.rideTitle, false]}>Ride Assistant</Text>
-      <Pressable accessibilityRole="switch" accessibilityLabel="Adaptive dial"
-        accessibilityState={{checked: props.adaptive}} style={styles.dialSwitch}
-        android_ripple={{color: c.ripple, borderless: false}}
-        onPress={() => NativeModules.RideControls.toggleAdaptive()}>
-        <Text style={[styles.dialSwitchLabel, false]}>{props.adaptive ? 'Adaptive' : '0–120'}</Text>
-        <View style={[styles.dialSwitchTrack, {borderColor: color,
-          alignItems: props.adaptive ? 'flex-end' : 'flex-start'}]}>
-          <View style={[styles.dialSwitchKnob, {backgroundColor: color}]} />
+  const header = <View style={[styles.rideHeader, props.landscape && styles.rideHeaderLandscape]}>
+    {!props.landscape && <Text numberOfLines={1} style={[styles.rideTitle, false]}>Ride Assistant</Text>}
+    <Pressable accessibilityRole="switch" accessibilityLabel="Adaptive dial"
+      accessibilityState={{checked: props.adaptive}} style={styles.dialSwitch}
+      android_ripple={{color: c.ripple, borderless: false}}
+      onPress={() => NativeModules.RideControls.toggleAdaptive()}>
+      <Text style={[styles.dialSwitchLabel, false]}>{props.adaptive ? 'Adaptive' : '0–120'}</Text>
+      <View style={[styles.dialSwitchTrack, {borderColor: color,
+        alignItems: props.adaptive ? 'flex-end' : 'flex-start'}]}>
+        <View style={[styles.dialSwitchKnob, {backgroundColor: color}]} />
+      </View>
+    </Pressable>
+  </View>;
+  const dial = <View ref={node => { spotRefs.current.dial = node; }} collapsable={false}
+    style={{height: props.bigDial ? 340 : 226}}>
+    <SpeedDial {...props} speed={demo?.speed ?? props.speed} demo={demo?.speed != null} />
+  </View>;
+  const readouts = <View style={{height: 104}}><RideReadouts {...props} /></View>;
+  const actions = <RideActions {...props} riding={demo?.riding ?? props.riding} spotRefs={spotRefs} landscape={props.landscape || props.bigDial} />;
+  const music = <View ref={node => { spotRefs.current.music = node; }} collapsable={false}
+    style={!props.music?.enabled && !demo?.music ? {display: 'none'} : null}>
+    <NowPlayingCard music={props.music} />
+  </View>;
+  const buds = <EarbudsControls buds={props.buds} />;
+  if (props.landscape) {
+    // Landscape: the native host now gives this panel a real, bounded pixel height (the actual
+    // screen minus chrome — see MainActivity#sizeRideBox), instead of the tall fixed canvas
+    // portrait scrolls through. So here every element is sized with flex, not fixed pixels, to
+    // fit whatever height that is with no scrolling: the dial and the music card (the least
+    // essential element moment-to-moment) are the ones that flex and absorb any shortfall,
+    // while fuel/buds/slider — always-relevant controls — keep their natural compact size.
+    const showBuds = !!props.buds?.device;
+    return <View style={{flex: 1, paddingHorizontal: 8, paddingVertical: 6}}>
+      <View style={{flex: 1, flexDirection: 'row', gap: 12, minHeight: 0}}>
+        <View style={{flex: 1.45, minWidth: 0}}>
+          <View {...part('strip')} style={{height: 42, flexDirection: 'row', justifyContent: 'space-around', alignItems: 'center',
+            borderWidth: 1, borderColor: c.lineCard, borderRadius: 12, backgroundColor: c.card}}>
+            {[['Trip', `${props.distance || '0.00'} km`], ['Time', props.clock || '—'], ['Top', props.highest || '—']]
+              .map(([label, value]) => <Text key={label} numberOfLines={1}
+                style={{color: c.ink, fontSize: 13, fontVariant: ['tabular-nums']}}>
+                {label}  <Text style={{color: c.mint, fontWeight: '700'}}>{value}</Text></Text>)}
+          </View>
+          <View style={{flex: 1, minHeight: 0, borderWidth: 1, borderColor: c.lineCard, borderRadius: 12,
+            backgroundColor: c.card, marginTop: 6, overflow: 'hidden'}}>
+            <View ref={node => { spotRefs.current.dial = node; }} {...part('speed')}
+              style={{flex: 1, minHeight: 0}}>
+              <LandscapeDigitalSpeed speed={demo?.speed ?? props.speed} range={props.range} orange={props.orange}
+                danger={props.danger} adaptive={props.adaptive} status={demo?.speed != null ? '' : props.status}
+                gps={demo?.speed != null ? '' : props.gps} />
+            </View>
+            <View {...part('fuel')}>{actions}</View>
+          </View>
         </View>
-      </Pressable>
-    </View>
-    <View ref={node => { spotRefs.current.dial = node; }} collapsable={false} style={{height: 226}}><SpeedDial {...props} speed={demo?.speed ?? props.speed} demo={demo?.speed != null} /></View>
-    <View style={{height: 104}}><RideReadouts {...props} /></View>
-    <RideActions {...props} riding={demo?.riding ?? props.riding} spotRefs={spotRefs} />
-    <View ref={node => { spotRefs.current.music = node; }} collapsable={false}
-      style={!props.music?.enabled && !demo?.music ? {display: 'none'} : null}>
-      <NowPlayingCard music={props.music} />
-    </View>
-    <View ref={node => { spotRefs.current.earbuds = node; }} collapsable={false}><EarbudsControls buds={demo?.mode == null ? props.buds : {...props.buds, connected: true, mode: demo.mode, device: 'realme Buds T200'}} light={props.light} /></View>
+        <View style={{flex: 1, gap: 8, minWidth: 0, minHeight: 0}}>
+          <View ref={node => { spotRefs.current.music = node; }} {...part('music')} style={{height: 150, flexShrink: 1}}>
+            <NowPlayingCard music={demo?.music ? {...props.music, enabled: true, title: 'Demo track'} : props.music} compact />
+          </View>
+          {showBuds ? <View {...part('buds')} style={{flexShrink: 0}}><EarbudsControls compact buds={props.buds} /></View> : null}
+          <View style={{flex: 1}} />
+          <View {...part('slider')}><RideSliderStandalone riding={demo?.riding ?? props.riding} spotRefs={spotRefs} /></View>
+        </View>
+      </View>
+    </View>;
+  }
+  if (props.bigDial) {
+    // Portrait fits the visible screen: the dial takes whatever height the compact cards leave.
+    return <View style={{flex: 1, gap: 8}}>
+      <View {...part('header')}>{header}</View>
+      <View ref={node => { spotRefs.current.dial = node; }} {...part('speed')} style={{flex: 1, minHeight: 0}}>
+        <SpeedDial {...props} speed={demo?.speed ?? props.speed} demo={demo?.speed != null} />
+        {props.gps ? <Text pointerEvents="none" style={{position: 'absolute', left: 4, bottom: 2, fontSize: 12, fontWeight: '700',
+          color: props.gps.startsWith('Good') ? c.mint : props.gps.startsWith('Signal') ? c.danger : c.warn}}>GPS · {props.gps}</Text> : null}
+      </View>
+      <View {...part('strip')} style={{height: 42, flexDirection: 'row', justifyContent: 'space-around', alignItems: 'center',
+        borderWidth: 1, borderColor: c.lineCard, borderRadius: 10, backgroundColor: c.card}}>
+        <Text style={{color: c.ink, fontSize: 13}}>Trip  <Text style={{color: c.mint, fontWeight: '700'}}>{props.distance || '0.00'} km</Text></Text>
+        <Text style={{color: c.ink, fontSize: 13}}>Time  <Text style={{color: c.mint, fontWeight: '700'}}>{props.clock || '—'}</Text></Text>
+        <Text style={{color: c.ink, fontSize: 13}}>Top  <Text style={{color: c.mint, fontWeight: '700'}}>{props.highest || '—'}</Text></Text>
+      </View>
+      <View {...part('fuel')} style={{borderWidth: 1, borderColor: c.lineCard, borderRadius: 12, backgroundColor: c.card, overflow: 'hidden'}}>
+        {actions}
+      </View>
+      <View ref={node => { spotRefs.current.music = node; }} {...part('music')}>
+        <NowPlayingCard music={demo?.music ? {...props.music, enabled: true, title: 'Demo track'} : props.music} micro />
+      </View>
+      {props.buds?.device ? <View {...part('buds')}><EarbudsControls compact buds={props.buds} /></View> : null}
+      <View {...part('slider')}><RideSliderStandalone riding={demo?.riding ?? props.riding} spotRefs={spotRefs} /></View>
+    </View>;
+  }
+  return <View style={{flex: 1}}>
+    {header}
+    {dial}
+    {readouts}
+    {actions}
+    {music}
+    {buds}
   </View>;
 }
 

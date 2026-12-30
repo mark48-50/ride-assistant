@@ -23,8 +23,8 @@ final class RideHistory {
         if (!prefs.contains("ride_started") || SpeedService.hasRunningSession()) return false;
         SharedPreferences.Editor saved = prefs.edit().remove("ride_started")
                 .remove("ride_moving_since").remove("ride_moving_wall").remove("live_fix")
-                .remove("live_speed").remove("buds_manual_override").remove("buds_switch_at")
-                .remove("buds_next_mode").remove("dial_expanded")
+                .remove("live_speed")
+                .remove("dial_expanded")
                 .remove(DialRange.KEY).remove(RideAudio.RESUME_UNTIL).remove(PAUSED_AT).remove(PAUSED_TOTAL);
         long movement = prefs.getLong("ride_moving_since", -1);
         long fix = prefs.getLong("live_fix", -1);

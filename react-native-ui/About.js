@@ -4,13 +4,18 @@ import {themed, useColors} from './theme';
 import LottieIcon from './LottieIcon';
 
 const SECTIONS = [
+  ['Developer and support', [
+    'Ride Assistant by Harish Sontakke.',
+    'Support and privacy inquiries: rideassistantapp@gmail.com',
+    '© 2026 Harish Sontakke. All rights reserved.',
+  ]],
   ['What it does', [
     'A motorcycle dashboard for your phone.',
     '• GPS speedometer, trip odometer and highest speed',
     '• Ride history with saved routes and statistics',
     '• Petrol level, range and mileage tracking',
     '• Route planning with voice guidance on OpenStreetMap maps',
-    '• Music controls and modes for supported earbuds',
+    '• Music controls through your earbuds or headphones',
     '• Tools: speed converter, trip planner, timers and G-force meter',
   ]],
   ['Safety', [
@@ -21,6 +26,7 @@ const SECTIONS = [
     'Speed, distance, fuel and mileage are estimates. Do not rely on them in place of your bike’s instruments.',
   ]],
   ['Privacy', [
+    'Privacy Policy · Effective 28 December 2026 · Harish Sontakke · rideassistantapp@gmail.com',
     'Stored on this phone: ride history with GPS routes, petrol and mileage records, and your settings. Saved rides and their routes are encrypted with a key held by Android Keystore. It is all kept in the app’s private storage, and is excluded from Android backup.',
     'What leaves the phone:',
     '• Map views request tiles for the area shown from OpenStreetMap and OpenFreeMap. The map drawing library is downloaded from jsDelivr.',
@@ -30,11 +36,19 @@ const SECTIONS = [
     '• Cover art may be downloaded from the address your music app provides.',
     'Those services also see your internet address. The app has no analytics or advertising.',
     'To delete: “Delete all ride data” in Ride Data removes saved rides. To erase everything, clear the app’s storage in Android settings or uninstall it.',
+    'Online providers may keep request logs under their own policies. Ride Assistant cannot erase those logs.',
+  ]],
+  ['Terms of Use', [
+    'Effective 28 December 2026. Ride Assistant is provided by Harish Sontakke. Questions: rideassistantapp@gmail.com.',
+    'Set destinations, audio and preferences while stopped. Follow traffic laws, road signs and your motorcycle’s instruments. Do not operate the phone while riding.',
+    'GPS speed, routes, arrival times, distance, petrol level, fuel use and mileage are estimates. Reception, map data, network access and sensors can be delayed, inaccurate or unavailable.',
+    'Online maps, routing, geocoding, shared links and music depend on third-party services and compatible apps or devices. Their availability and terms may change.',
+    'Keep a backup of data you want to retain before clearing app data or changing phones. The software is provided as available, without a guarantee of uninterrupted service or measurement accuracy, to the extent permitted by law. Rights that cannot legally be excluded remain unaffected.',
+    '© 2026 Harish Sontakke. All rights reserved for first-party code and artwork except where a separate license applies. Third-party copyrights remain with their owners.',
   ]],
   ['Permissions', [
     '• Location: speed, distance, routes and navigation',
     '• Notifications: ride status and petrol reminders',
-    '• Nearby devices (Bluetooth): earbud connection and modes',
     '• Notification access (optional): show and control the music that is playing',
     '• Internet, network and Wi-Fi state: maps, routes and connection warnings',
     '• Background services and audio settings: keep a ride recording and play voice guidance',

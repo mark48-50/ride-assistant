@@ -1,5 +1,5 @@
 import React, {useEffect, useState} from 'react';
-import {AccessibilityInfo, Modal, NativeModules, Pressable, Text, TextInput, View} from 'react-native';
+import {AccessibilityInfo, Modal, NativeModules, Pressable, Text, TextInput, View, useWindowDimensions} from 'react-native';
 import {themed, useColors} from './theme';
 
 const action = name => NativeModules.RideControls.action(`navigation:${name}`);
@@ -35,19 +35,33 @@ function DestinationSheet({visible, onClose, light}) {
 }
 
 export function NavigationHeader({heading = 'Navigation', instruction = '', change = 'Set destination', light = false,
-  showChange = true, matches = []}) {
+  showChange = true, duplicate = false, matches = []}) {
+  const {width, height} = useWindowDimensions();
+  const landscape = width > height;
   const c = useColors();
   const styles = use_styles();
   const [editing, setEditing] = useState(false);
   const ink = c.ink;
   const muted = c.muted;
   const surface = c.card;
-  return <View style={[styles.header, !showChange && styles.activeHeader, {backgroundColor: surface}]}>
-    <Text accessibilityRole="header" numberOfLines={showChange ? 2 : 1}
-      style={[styles.title, !showChange && styles.activeTitle, {color: ink}]}>{heading}</Text>
-    <Text numberOfLines={showChange ? 2 : 1}
-      style={[styles.instruction, !showChange && styles.activeInstruction, {color: muted}]}>{instruction}</Text>
-    {showChange && <Pressable accessibilityRole="button" onPress={() => setEditing(true)}
+  // A live turn arrives as "arrow␠␠distance"; landscape shows the arrow beside the words.
+  const [arrow, turnDistance] = heading.split('  ');
+  const turn = landscape && !showChange && turnDistance != null;
+  return <View style={[styles.header, !showChange && styles.activeHeader,
+    landscape && {paddingVertical: 8, paddingHorizontal: 12, gap: 4}, turn && {gap: 12}, {backgroundColor: surface}]}>
+    {turn ? <>
+      <Text style={{color: ink, fontSize: 38, lineHeight: 44, fontWeight: '800'}}>{arrow}</Text>
+      <View style={{flex: 1, borderLeftWidth: 1, borderLeftColor: c.lineCard, paddingLeft: 12}}>
+        <Text accessibilityRole="header" numberOfLines={1} style={{color: ink, fontSize: 18, fontWeight: '800'}}>In {turnDistance}</Text>
+        <Text numberOfLines={2} style={{color: muted, fontSize: 13}}>{instruction}</Text>
+      </View>
+    </> : <>
+      <Text accessibilityRole="header" numberOfLines={showChange ? 2 : 1}
+        style={[styles.title, !showChange && styles.activeTitle, landscape && {fontSize: 16}, {color: ink}]}>{heading}</Text>
+      <Text numberOfLines={2} style={[styles.instruction, !showChange && styles.activeInstruction,
+        landscape && {fontSize: 12}, {color: muted}]}>{instruction}</Text>
+    </>}
+    {showChange && !(landscape && duplicate) && <Pressable accessibilityRole="button" onPress={() => setEditing(true)}
       style={styles.change}><Text style={[styles.changeText, {color: ink}]}>{change}</Text></Pressable>}
     <DestinationSheet visible={editing} onClose={() => setEditing(false)} light={light} />
     <Modal transparent visible={matches.length > 0} animationType="fade"
@@ -66,6 +80,9 @@ export function NavigationHeader({heading = 'Navigation', instruction = '', chan
 }
 
 export function NavigationAction({label = 'Set destination', enabled = true, active = false, light = false}) {
+  const {width, height} = useWindowDimensions();
+  const wide = width > height;
+  const outlined = active && wide;
   const c = useColors();
   const styles = use_styles();
   const [editing, setEditing] = useState(false);
@@ -83,15 +100,16 @@ export function NavigationAction({label = 'Set destination', enabled = true, act
     setConfirmEnd(false);
     action(command);
   };
-  return <View style={[styles.actionShell, {backgroundColor: c.bg}]}>
+  return <View style={[styles.actionShell, {backgroundColor: c.bg}, wide && {flex: 1, justifyContent: 'center', paddingHorizontal: 0, paddingVertical: 0, backgroundColor: 'transparent'}]}>
     <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{disabled: !enabled}}
       disabled={!enabled} onPress={() => {
         if (active) setConfirmEnd(true);
         else if (label === 'Set destination') setEditing(true);
         else action('primary');
       }}
-      style={[styles.primary, active && styles.end, !enabled && {opacity: 0.5}]}>
-      <Text style={[styles.primaryText, active && {color: c.onStopSoft}]}>{label}</Text>
+      style={[styles.primary, active && styles.end, outlined && styles.endOutline, !enabled && {opacity: 0.5}]}>
+      <Text numberOfLines={1} style={[styles.primaryText, active && {color: c.onStopSoft}, outlined && {color: c.ink, fontSize: 14}]}>
+        {outlined ? <Text style={{color: '#ef4444'}}>✕  </Text> : null}{label}</Text>
     </Pressable>
     <DestinationSheet visible={editing} onClose={() => setEditing(false)} light={light} />
     <Modal transparent visible={confirmEnd} animationType={reduceMotion ? 'none' : 'fade'}
@@ -119,6 +137,8 @@ export function NavigationAction({label = 'Set destination', enabled = true, act
 }
 
 export function NavigationMapButtons({navigating = false, muted = false, light = false}) {
+  const {width, height} = useWindowDimensions();
+  const landscape = width > height;
   const c = useColors();
   const styles = use_styles();
   const ink = c.ink;
@@ -127,7 +147,7 @@ export function NavigationMapButtons({navigating = false, muted = false, light =
       style={styles.mapButton}><Text style={[styles.mapButtonText, {color: ink}]}>
         {muted ? 'Unmute' : 'Mute voice'}</Text></Pressable>}
     <Pressable accessibilityRole="button" onPress={() => action('recenter')}
-      style={styles.mapButton}><Text style={[styles.mapButtonText, {color: ink}]}>Recenter</Text></Pressable>
+      style={styles.mapButton}><Text style={[styles.mapButtonText, {color: ink}]}>{landscape ? '⌖  ' : ''}Recenter</Text></Pressable>
   </View>;
 }
 
@@ -145,6 +165,7 @@ const use_styles = themed(c => ({
   primary: {minHeight: 50, alignItems: 'center', justifyContent: 'center', borderRadius: 12,
     backgroundColor: c.route},
   end: {backgroundColor: c.stopButton},
+  endOutline: {backgroundColor: 'transparent', borderWidth: 1.5, borderColor: '#ef4444'},
   primaryText: {fontSize: 16, fontWeight: '800', color: c.bg},
   secondary: {minHeight: 48, alignItems: 'center', justifyContent: 'center', borderWidth: 1,
     borderColor: c.lineCard, borderRadius: 12},
@@ -166,7 +187,7 @@ const use_styles = themed(c => ({
   cancelText: {color: c.muted, fontSize: 15, fontWeight: '700'},
   pressed: {opacity: 0.76},
   input: {minHeight: 52, borderWidth: 1, borderRadius: 10, paddingHorizontal: 12, fontSize: 16},
-  mapButtons: {flex: 1, justifyContent: 'flex-end', gap: 4},
+  mapButtons: {gap: 4},
   mapButton: {minHeight: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 12,
     backgroundColor: c.card, borderWidth: 1, borderColor: c.lineCard},
   mapButtonText: {fontSize: 13, fontWeight: '700'},

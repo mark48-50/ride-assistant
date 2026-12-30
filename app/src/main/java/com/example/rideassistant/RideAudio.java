@@ -60,7 +60,7 @@ final class RideAudio {
     };
 
     void pauseAtStop() {
-        if (!T200Controller.hasHeadphoneOutput(context)) return;
+        if (!BudsManager.hasHeadphoneOutput(context)) return;
         MediaController player = currentPlayer();
         if (state(player) != PlaybackState.STATE_PLAYING) return;
         clearPause();
@@ -85,7 +85,7 @@ final class RideAudio {
     private final Runnable stopFade = new Runnable() {
         @Override public void run() {
             if (pausedPlayer == null) return;
-            if (!T200Controller.hasHeadphoneOutput(context) || state(pausedPlayer) != PlaybackState.STATE_PLAYING
+            if (!BudsManager.hasHeadphoneOutput(context) || state(pausedPlayer) != PlaybackState.STATE_PLAYING
                     || !selectedPackage.equals(MusicPlayer.selected(context))) {
                 clearPause();
                 return;
@@ -115,7 +115,7 @@ final class RideAudio {
         if (pausedPlayer == null || !pauseRequested) return;
         long now = SystemClock.elapsedRealtime();
         int playback = state(pausedPlayer);
-        if (!T200Controller.hasHeadphoneOutput(context)
+        if (!BudsManager.hasHeadphoneOutput(context)
                 || !selectedPackage.equals(MusicPlayer.selected(context))
                 || playback == PlaybackState.STATE_NONE || playback == PlaybackState.STATE_STOPPED
                 || playback == PlaybackState.STATE_ERROR) {

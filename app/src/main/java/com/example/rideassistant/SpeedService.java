@@ -22,15 +22,14 @@ public final class SpeedService extends Service implements LocationListener {
     private RideNotification rideNotification;
     private SharedPreferences stats;
     private final Handler main = new Handler(Looper.getMainLooper());
-    private long lastFix, lastAttempt, observedMs, movingSince;
+    private long lastFix, observedMs, movingSince;
     private long rideStartClock;
     private long timerPausedAt, timerPausedTotal;
     private long armedAt;
     private double sum, previousSpeed, top;
     private double distanceKm, fuelUsed;
-    private SpeedPolicy.Band applied;
     private SpeedPolicy.Band volumeApplied;
-    private boolean busy, started, destroyed;
+    private boolean started;
     private boolean pauseSent;
     private final Runnable refreshNotification = new Runnable() {
         @Override public void run() {
@@ -46,7 +45,7 @@ public final class SpeedService extends Service implements LocationListener {
             if (!started) {
                 stopSelf(id);
             } else if (intent.getLongExtra(RideNotification.RIDE_ID, -1) == armedAt
-                    && T200Controller.hasHeadphoneOutput(this)) {
+                    && BudsManager.hasHeadphoneOutput(this)) {
                 rideAudio.clearPause();
                 RideNotification.control(rideAudio.currentPlayer(), action);
             }
@@ -63,8 +62,7 @@ public final class SpeedService extends Service implements LocationListener {
                 .remove("ride_moving_wall")
                 .remove(RideHistory.PAUSED_AT).remove(RideHistory.PAUSED_TOTAL)
                 .remove("dial_expanded").remove(DialRange.KEY).remove(RideAudio.RESUME_UNTIL)
-                .remove("buds_switch_at").remove("buds_next_mode")
-                .remove("live_fix").remove("live_speed").remove("live_top")
+                .remove("live_fix").remove("live_speed").remove("live_top").remove("live_accuracy")
                 .remove("live_fuel_l").putInt("live_fuel_model", FuelTracking.FUEL_MODEL)
                 .putFloat("live_fuel_price",
                         stats.getFloat(FuelTracking.PRICE, FuelEstimate.DEFAULT_PRICE))
@@ -97,7 +95,9 @@ public final class SpeedService extends Service implements LocationListener {
         if (!usable) return;
         double speed = Math.round(fix.getSpeed() * 3600.0) / 1000.0;
         SharedPreferences.Editor update = stats.edit().putLong("live_fix", now)
-                .putFloat("live_speed", (float) speed);
+                .putFloat("live_speed", (float) speed)
+                .putFloat("live_accuracy", fix.hasAccuracy() ? fix.getAccuracy() : -1);
+        android.util.Log.d("RideTrace", "fix speed=" + speed + " fix=" + now + " t=" + SystemClock.elapsedRealtime());
         boolean contiguous = lastFix != 0 && now - lastFix <= 5000;
         boolean continuousDial = contiguous && now - lastFix <= 2000;
         if (!contiguous) policy.resetCandidate();
@@ -146,21 +146,12 @@ public final class SpeedService extends Service implements LocationListener {
             timerPausedAt = now;
             update.putLong(RideHistory.PAUSED_AT, timerPausedAt);
         }
-        SpeedPolicy.Band pending = policy.pendingBand(now);
-        boolean autoBuds = !stats.getBoolean("buds_manual_override", false);
-        boolean budsConnected = T200Controller.isConnected(this);
-        if (!budsConnected) applied = null;
-        if (budsConnected && autoBuds && pending != null && stats.getInt("buds_mode", 0) != pending.mode) {
-            update.putInt("buds_next_mode", pending.mode).putLong("buds_switch_at", policy.switchAt(now));
-        } else {
-            update.remove("buds_next_mode").remove("buds_switch_at");
-        }
         update.apply();
         if (started && movingSince != 0 && stats.contains(FuelTracking.REMAINING)) FuelTracking.checkReminder(this, stats);
         if (rideAudio == null) rideAudio = new RideAudio(this, audio, main, stats);
         if (speed > 2) pauseSent = false;
         rideAudio.onSpeed(speed, now);
-        boolean headphones = T200Controller.hasHeadphoneOutput(this);
+        boolean headphones = BudsManager.hasHeadphoneOutput(this);
         if (!headphones) rideAudio.headphonesDisconnected();
         boolean musicActive = headphones && audio.isMusicActive();
         if (!musicActive) {
@@ -178,30 +169,10 @@ public final class SpeedService extends Service implements LocationListener {
             rideAudio.applyPercent(target.volume);
             volumeApplied = target;
         }
-        if (!autoBuds || !budsConnected) {
-            applied = null;
-            return;
-        }
-        if (target == applied && stats.getInt("buds_mode", 0) == target.mode) return;
-        if (busy || now - lastAttempt < 5000) return;
-        busy = true;
-        lastAttempt = now;
-        T200Controller.setPairedMode(this, target.mode,
-                () -> stats.getLong("ride_started", -1) == armedAt
-                        && !stats.getBoolean("buds_manual_override", false), message -> main.post(() -> {
-            busy = false;
-            if (destroyed || stats.getBoolean("buds_manual_override", false)) return;
-            if (!message.equals(T200Controller.ACKNOWLEDGED)) {
-                stats.edit().putString("status", message).apply();
-                return;
-            }
-            applied = target;
-            stats.edit().remove("status").apply();
-        }));
     }
 
     @Override public void onDestroy() {
-        destroyed = true;
+        long endStarted = SystemClock.elapsedRealtime();
         // Ending a ride from any screen must also end its active navigation.
         if (NavigationService.active != null) stopService(new Intent(this, NavigationService.class));
         main.removeCallbacks(refreshNotification);
@@ -209,9 +180,8 @@ public final class SpeedService extends Service implements LocationListener {
         if (rideAudio != null) rideAudio.close();
         if (gps != null) gps.removeUpdates(this);
         if (stats != null) {
-            SharedPreferences.Editor saved = stats.edit().remove("ride_started").remove("buds_manual_override")
+            SharedPreferences.Editor saved = stats.edit().remove("ride_started")
                     .remove("ride_moving_since").remove("ride_moving_wall").remove("live_fix").remove("live_speed")
-                    .remove("buds_switch_at").remove("buds_next_mode")
                     .remove(DialRange.KEY).remove(RideAudio.RESUME_UNTIL)
                     .remove(RideHistory.PAUSED_AT).remove(RideHistory.PAUSED_TOTAL);
             if (movingSince != 0) {
@@ -225,6 +195,7 @@ public final class SpeedService extends Service implements LocationListener {
             }
             saved.apply();
         }
+        android.util.Log.i("RideTrace", "ride end saved in " + (SystemClock.elapsedRealtime() - endStarted) + " ms");
         sessionRunning = false;
         super.onDestroy();
     }
